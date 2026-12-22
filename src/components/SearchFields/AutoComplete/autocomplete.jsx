@@ -16,13 +16,15 @@ function AutoComplete(props) {
     <>
         <Autocomplete
             options={Airports}
+            value={props.value ?? null}
+            isOptionEqualToValue={(option, value) => option.code === value.code}
             filterOptions={filterOptions}
             groupBy={(option) => option.country}
             getOptionLabel={(option) =>
               `${option?.city || option?.name}, ${option?.filter || option.country}  ` || ''
             }
-            renderOption={(props, option) => (
-              <Box component="li" key={option.code} sx={{ '& > img': { mr: 1, flexShrink: 0, pb:1,pt:1 }}} {...props}>
+            renderOption={({ key, ...optionProps }, option) => (
+              <Box component="li" key={key || option.code} sx={{ '& > img': { mr: 1, flexShrink: 0, pb:1,pt:1 }}} {...optionProps}>
                 <img
                   loading="lazy"
                   width="20"

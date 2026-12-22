@@ -1,209 +1,106 @@
-import axios from 'axios';
-import { Alert, Container, Grid, Snackbar, Typography } from "@mui/material";
-import { useState } from "react";
-import { ResultBox, FlightDeal, MobileSearchContainer, MobileResultBox, MobileResultDeals, FlightSearchContainer, MobileFlightNotFound, Filler } from "../components";
+import { Alert, Container, Grid, Typography } from '@mui/material';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ResultBox, FlightDeal, MobileSearchContainer, MobileResultBox, MobileResultDeals,
+  FlightSearchContainer, MobileFlightNotFound, Filler,
+} from '../components';
+import MobileTicket from '../components/Mobile/MobileTickets/mobileticket';
+import { flightErrorMessage, requestFlights, validateSearch } from '../functions/flightSearch';
 import './css/flights.css';
-import MobileTicket from "../components/Mobile/MobileTickets/mobileticket";
-import { tabTitle } from '../functions';
-
-
 
 function Flights() {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [results, setResults] = useState(null);
+  const [departure, setDeparture] = useState(null);
+  const [arrival, setArrival] = useState(null);
+  const [dates, setDates] = useState({ date_from: null, date_to: null });
+  const submitting = useRef(false);
 
-  tabTitle('Flights | SkyClub India')
+  useEffect(() => { document.title = 'Flights | SkyClub India'; }, []);
 
-    const [isLoaded, setIsLoaded] = useState(false);
-    const [buttonLoading, setButtonLoading] = useState(false);
-    const [error, setError] = useState(false);
-    const [errorMessage, setErrorMessage] = useState([]);
+  const change = ({ target: { name, value } }) => setDates(previous => ({ ...previous, [name]: value }));
+  const form = {
+    buttonLoading: loading, change, departure, arrival, dates,
+    depChange: (_event, value) => setDeparture(value),
+    arrChange: (_event, value) => setArrival(value),
+  };
 
-    const [flightData, setFlightData] = useState([]);
-    const [index, setIndex] = useState([]);
-    const [dep, setDep] = useState('');
-    const [arr, setArr] = useState('');
-    const [params, setParams] = useState({
-      date_from: '',
-      date_to: '',
-    });
-
-    const config = {
-      method: 'get',
-      maxBodyLength: Infinity,
-      url: import.meta.env.VITE_REACT_APP_API_URL,
-      headers: { apikey: import.meta.env.VITE_REACT_APP_API_KEY },
-      params: {
-        fly_from: dep?.code,
-        fly_to: arr?.code,
-        date_from: params?.date_from,
-        date_to: params?.date_to,
-        curr: "INR",
-        limit: 50,
-        sort: "price",
-        max_stopovers: 5
-    }}
-
-    const fetchData = async (config) => {
-      try {
-        var response = await axios.request(config);
-        var result = await response.data;
-        var flight_data = result["data"];
-        var indexArray = []
-        for (let i = 0; i < flight_data.length; i++) {
-            indexArray.push(i);
-        }
-        setFlightData(flight_data);
-        setIndex(indexArray);
-        setButtonLoading(false)
-        setIsLoaded(true)
-        setError(false)
-        console.log(flight_data)
-      } catch (error) {
-        setButtonLoading(false)
-        setIsLoaded(false)
-        setError(true)
-        setErrorMessage(error);
-        console.log(error)
-      }
+  async function handleSubmit(event) {
+    event.preventDefault();
+    if (submitting.current) return;
+    const format = value => value?.isValid() ? value.format('DD/MM/YYYY') : '';
+    const query = {
+      fly_from: departure?.code, fly_to: arrival?.code,
+      date_from: format(dates.date_from), date_to: format(dates.date_to),
+    };
+    const issue = validateSearch(query);
+    if (issue) {
+      setError(issue);
+      setResults(null);
+      return;
     }
-
-    const handleDepChange = (e, v, r) => {
-      if (r === "selectOption") {
-        setDep(v);
-      }
+    submitting.current = true;
+    setError('');
+    setResults(null);
+    setLoading(true);
+    try {
+      setResults(await requestFlights(query));
+    } catch (problem) {
+      setError(flightErrorMessage(problem));
+    } finally {
+      submitting.current = false;
+      setLoading(false);
     }
-
-    const handleArrChange = (e, v, r) => {
-      if (r === "selectOption") {
-        setArr(v);
-      }
-    }
-
-    const handleChange = (e) => {
-      const {name, value} = e.target;
-      setParams((prev) => {
-        return {...prev, [name]: value};
-      })
-    }
-
-    const handleSubmit = (e) => {
-      e.preventDefault();
-      setButtonLoading(true);
-      fetchData(config);
-    }
-    
-
-
+  }
 
   return (
     <>
       <section style={{ padding: '1%' }}>
-        <Container className="search-container" sx={{ display: {xs:'none', md:'block'}}}>
+        <Container className="search-container" sx={{ display: { xs: 'none', md: 'block' } }}>
           <Container fixed className="search-wrapper" sx={{ mt: 0, pr: 2, pl: 2 }}>
-            <form onSubmit={handleSubmit}>   
-              <FlightSearchContainer 
-                buttonLoading={buttonLoading} 
-                change={handleChange}
-                depChange={handleDepChange}
-                arrChange={handleArrChange}
-              />
-            </form>
+            <form onSubmit={handleSubmit}><FlightSearchContainer {...form} /></form>
           </Container>
         </Container>
       </section>
 
-      { error ?
-        <Snackbar open={true} autoHideDuration={5000} >
-          <Alert severity="error"  sx={{ width: '100%' }}>
-            {errorMessage.response.status === 400 ? `The dates entered are absurd.` : `${errorMessage.message}`}
-          </Alert>
-        </Snackbar>
-      :
-      <></>
-      }
+      {results === null && (
+        <section style={{ paddingInline: '5%' }}>
+          <Container fixed sx={{ display: { xs: 'block', md: 'none' }, bgcolor: 'var(--gray2)', borderRadius: '0.4em', px: 2, py: 1, mt: 2 }}>
+            <Typography variant="h6">Search Flights</Typography>
+          </Container>
+          <Container fixed sx={{ display: { xs: 'block', md: 'none' }, backgroundColor: 'var(--text)', p: '4%', borderRadius: '0.5em', mt: 1 }}>
+            <form onSubmit={handleSubmit}><MobileSearchContainer {...form} /></form>
+          </Container>
+        </section>
+      )}
 
-
-      { isLoaded ? 
-          <section style={{display: {xs: 'block', md: 'none'}}}>
-            <Container sx={{pt:2, pb:2, pl:4, pr:4, display: {xs: 'block', md: 'none'} }}>
-              {flightData.length != 0 ? 
-                <MobileResultBox flight={flightData} depChange={handleDepChange} arrChange={handleArrChange} handleChange={handleChange} loadStatus={setIsLoaded} /> 
-                :
-                <></>
-              }
-              
-            </Container>
-
-            {flightData.length != 0 ? 
-                <Container sx={{ marginTop: '7%', backgroundColor: '#f5f7fa', display: {xs: 'block', md: 'none'}, pb:1 }}>
-                    {flightData.length!=0 ? <MobileResultDeals flight={flightData} /> : <></>}
-                    <div style={{marginTop: '5%'}}>
-                      {index?.map((i) => {
-                            if (flightData.length === 0) {
-                              return (<h1 key={i}>No flights found</h1>)
-                            } else {
-                              var flight = flightData[i]
-                              return (<MobileTicket key={i} flight={flight} index={i} />) 
-                            }
-                      })}
-                    </div>
-                </Container> 
-            :<MobileFlightNotFound />}
-
-          </section>
-        : 
-          <section style={{ paddingInline: '5%' }}>
-            <Container fixed sx={{ display:{xs:'block', md: 'none'}, bgcolor:'var(--gray2)', borderRadius:'0.4em', px:2, py:1, mt:2}}>
-              <Typography variant="h6">Search Flights</Typography>
-            </Container>
-            <Container fixed sx={{ display:{xs:'block', md: 'none'}, backgroundColor: 'var(--text)', padding: '4%', borderRadius: '0.5em', mt:1 }}>
-              <form onSubmit={handleSubmit}>
-                <MobileSearchContainer depChange={handleDepChange} arrChange={handleArrChange} handleChange={handleChange} />
-              </form>
-            </Container>
-          </section>
-      }  
-      
-
-
-
-
-      <section>
-        <Container fixed>
-          { isLoaded ? 
-            <>
-              <Grid container sx={{mt:2, display: {xs:'none', md:'flex'}}}>
-                  <Grid item xs={8} sx={{paddingInline: '5%', paddingBlock: '2%'}}>
-                    {index?.map((i) => {
-                      console.log(flightData)
-                      if (flightData.length === 0) {
-                        return (<h1 key={i}>No flights found</h1>)
-                      } else {
-                        var flight = flightData[i]
-                        return (<FlightDeal key={i} index={i} flight={flight} />)
-                      }
-                    })}
-                  </Grid>
-                  <Grid item xs={4}>
-                    {flightData.length === 0 ? <></> : <ResultBox flight={flightData} index={index} />}
-                  </Grid>
+      {error && <Container sx={{ mt: 2 }}><Alert severity="error" onClose={() => setError('')}>{error}</Alert></Container>}
+      {results?.length === 0 && <MobileFlightNotFound onReset={() => setResults(null)} />}
+      {results?.length > 0 && (
+        <>
+          <Container sx={{ pt: 2, pb: 2, px: 4, display: { xs: 'block', md: 'none' } }}>
+            <MobileResultBox flight={results} loadStatus={() => setResults(null)} />
+          </Container>
+          <Container sx={{ mt: '7%', backgroundColor: '#f5f7fa', display: { xs: 'block', md: 'none' }, pb: 1 }}>
+            <MobileResultDeals flight={results} />
+            <div style={{ marginTop: '5%' }}>
+              {results.map((flight, index) => <MobileTicket key={flight.id ?? index} flight={flight} index={index} />)}
+            </div>
+          </Container>
+          <Container fixed>
+            <Grid container sx={{ mt: 2, display: { xs: 'none', md: 'flex' } }}>
+              <Grid item xs={8} sx={{ paddingInline: '5%', paddingBlock: '2%' }}>
+                {results.map((flight, index) => <FlightDeal key={flight.id ?? index} flight={flight} index={index} />)}
               </Grid>
-
-              <Container sx={{display: {xs:'block', md:'none'}}}>
-
-              </Container>
-            </>
-          :
-          <>
-            <Filler />
-          </>
-          }
-        </Container>
-      </section>
-        
-
+              <Grid item xs={4}><ResultBox flight={results} index={results} /></Grid>
+            </Grid>
+          </Container>
+        </>
+      )}
+      {results === null && !loading && !error && <Container fixed><Filler /></Container>}
     </>
-  )
-
+  );
 }
 
 export default Flights;
