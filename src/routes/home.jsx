@@ -3,7 +3,6 @@ import ArrowForwardIosIcon from '@mui/icons-material/ArrowForwardIos';
 import jeep from '../assets/svgs/jeep.svg';
 import time from '../assets/svgs/time.svg';
 import solution from '../assets/svgs/solution.svg';
-import './css/home.css';
 import { Link } from "react-router-dom";
 import { useEffect } from "react";
 
