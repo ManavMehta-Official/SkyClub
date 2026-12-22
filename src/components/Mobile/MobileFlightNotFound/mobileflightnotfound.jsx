@@ -1,18 +1,12 @@
-import { Alert, Button, Container, Snackbar, Typography } from "@mui/material";
+/* eslint-disable react/prop-types */
+import { Button, Container, Typography } from '@mui/material';
 
-
-function MobileFlightNotFound() {
+export default function MobileFlightNotFound({ onReset }) {
   return (
-    <Container maxWidth="sm" sx={{textAlign: 'center', display:{xs:'block',md:'block'}}}>
-        <Typography variant="h4" sx={{mt:10}}>⚠️</Typography>
-        <Typography variant="h5" sx={{fontWeight:700}}>No Flights Found!</Typography>
-        <Typography sx={{mt:2, mb:8}}>Unfortunately no flights were found for the route you entered!</Typography>
-        <Button className="indigo-btn" sx={{px:5, display:{xs:'flexbox', md:"none"}, mb:10}} onClick={() => {window.location.href="/flights"}}>Return to Search</Button>
-        <Snackbar open={true}>
-            <Alert severity="warning" sx={{width:'100%'}}>No Flights were found for this route!</Alert>
-        </Snackbar>
+    <Container maxWidth="sm" sx={{ textAlign: 'center', py: 6 }} role="status">
+      <Typography variant="h5" sx={{ fontWeight: 700 }}>No flights found</Typography>
+      <Typography sx={{ mt: 2, mb: 3 }}>Try a different route or date range.</Typography>
+      <Button className="indigo-btn" sx={{ px: 5, display: { xs: 'inline-flex', md: 'none' } }} onClick={onReset}>Edit Search</Button>
     </Container>
-  )
+  );
 }
-
-export default MobileFlightNotFound;

@@ -1,7 +1,7 @@
 # <img src="https://github.com/ManavMehta-Official/SkyClub/blob/main/logo.svg" width="25" title="logo">SkyClub India
 > A website for searching cheap flight deals accross the world. <br />
 
-[<kbd> <br> SkyClub India Website <br> </kbd>](https://skyclubindia.netlify.app)
+[<kbd> <br> SkyClub India Website <br> </kbd>](https://skyclub-india.vercel.app/)
 
 ### 🧑‍💻 Contributors
 
@@ -36,3 +36,9 @@
 
 
 
+
+## Running SkyClub
+
+Run `npm ci`, `npm test`, and `npm run build`. Use `npm run dev` for the interface or `vercel dev` to exercise the Vercel API locally.
+
+Configure `FLIGHTS_API_URL` (an HTTPS Tequila-compatible search endpoint) and `FLIGHTS_API_KEY` in the Vercel project’s server environment for live fares. These variables are not sent to the browser. Existing deployments can temporarily use their previous environment variable names, but should migrate to the unprefixed names and rotate any key previously included in a client build. Without a working provider, the search shows an unavailable message rather than mock fares.

@@ -1,40 +1,24 @@
 /* eslint-disable react/prop-types */
+import { Button, CircularProgress, Grid } from '@mui/material';
+import AutoComplete from '../../SearchFields/AutoComplete/autocomplete';
+import DateField from '../../SearchFields/DateField/datefield';
 
-import { Button, Grid } from "@mui/material";
-import AutoComplete from "../../SearchFields/AutoComplete/autocomplete";
-import DateField from "../../SearchFields/DateField/datefield";
-import MobileModalLoader from "../MobileModalLoader/mobilemodalloader";
-import { useState } from "react";
-
-function MobileSearchContainer(props) {
-  let depChange =  props.depChange;
-  let arrChange = props.arrChange;
-  let handleChange = props.handleChange;
-
-  const [open, setOpen] = useState(false);
-  const handleOpen = () => setOpen(true);
-  const handleClose = () => setOpen(false);
-
+export default function MobileSearchContainer({ departure, arrival, depChange, arrChange, change, dates, buttonLoading }) {
   return (
     <>
-        <AutoComplete type="Departure" changeType={depChange} />
-        <br />
-        <AutoComplete type="Arrival" changeType={arrChange} />
-        <br />
-
-        <Grid container spacing={2}>
-            <Grid item xs={6}>
-                <DateField label="Search From" changeType={handleChange} name="date_from" />
-            </Grid>
-            <Grid item xs={6}>
-                <DateField label="Search To" changeType={handleChange} name="date_to" />
-            </Grid>
-        </Grid>
-        <br />
-        <Button type="submit" className="indigo-btn" size="large" onClick={handleOpen} fullWidth>Search Flights</Button>
-        <MobileModalLoader open={open} close={handleClose}/>
+      <AutoComplete type="Departure" value={departure} changeType={depChange} />
+      <br />
+      <AutoComplete type="Arrival" value={arrival} changeType={arrChange} />
+      <br />
+      <Grid container spacing={2}>
+        <Grid item xs={6}><DateField label="Search From" value={dates.date_from} changeType={change} name="date_from" /></Grid>
+        <Grid item xs={6}><DateField label="Search To" value={dates.date_to} changeType={change} name="date_to" /></Grid>
+      </Grid>
+      <br />
+      <Button type="submit" className="indigo-btn" size="large" disabled={buttonLoading} fullWidth
+        startIcon={buttonLoading ? <CircularProgress size={16} color="inherit" /> : null}>
+        {buttonLoading ? 'Searching…' : 'Search Flights'}
+      </Button>
     </>
-  )
+  );
 }
-
-export default MobileSearchContainer;

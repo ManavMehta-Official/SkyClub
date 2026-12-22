@@ -1,0 +1,16 @@
+{
+  "rewrites": [
+    {
+      "source": "/flights",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/info",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/support",
+      "destination": "/index.html"
+    }
+  ]
+}

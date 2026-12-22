@@ -4,11 +4,12 @@ import jeep from '../assets/svgs/jeep.svg';
 import time from '../assets/svgs/time.svg';
 import solution from '../assets/svgs/solution.svg';
 import './css/home.css';
-import { tabTitle } from "../functions";
+import { Link } from "react-router-dom";
+import { useEffect } from "react";
 
 function Home() {
 
-  tabTitle('SkyClub India')
+  useEffect(() => { document.title = 'SkyClub India'; }, []);
 
   return (
     <>
@@ -28,7 +29,7 @@ function Home() {
             <Typography  sx={{fontWeight:'none', mt:2, display: {xs:'block', md:'none'}}}>SkyClub India is an open source project aimed at improving the Aviation Experience of India.</Typography>
 
             <div style={{marginTop:'8%'}}>
-              <Button onClick={() => {window.location.href="/flights"}} className="indigo-btn" sx={{px: '5%'}}>Search Flights</Button>
+              <Button component={Link} to="/flights" className="indigo-btn" sx={{px: '5%'}}>Search Flights</Button>
               <Button onClick={() => {window.location.href="https://github.com/ManavMehta-Official/SkyClub"}} className="gray-btn" sx={{ml:2, px: '7%'}}>Github &nbsp; <ArrowForwardIosIcon sx={{fontSize: '0.8rem'}} /></Button>
             </div>
 
@@ -82,7 +83,7 @@ function Home() {
 
       <Container maxWidth="sm" sx={{mt:10, textAlign:'center'}}>
         <Typography variant="h3" className='fw-900'>Ready to Join the Club?</Typography>
-        <Button onClick={() => {window.location.href="/flights"}} className="indigo-btn" size="large" sx={{mt:5, px:4, mb:5}}>Search Flight Deals</Button>
+        <Button component={Link} to="/flights" className="indigo-btn" size="large" sx={{mt:5, px:4, mb:5}}>Search Flight Deals</Button>
       </Container>
 
     </>
