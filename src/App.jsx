@@ -1,26 +1,313 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import { examples, planTrip, suggestPlaces } from './planner.js';
 import './App.css';
-import { BrowserRouter, Routes, Route } from 'react-router-dom'
-import { Flights, Home, Info, Support } from './routes';
-import { Footer, Navbar } from './components';
 
-function App() {
+const icons = {
+  arrow: <path d="M4 12h15m-6-6 6 6-6 6" />,
+  external: <path d="M6 18 18 6M8 6h10v10" />,
+  swap: <path d="M7 4v15m-4-4 4 4 4-4M17 20V5m-4 4 4-4 4 4" />,
+  dot: <><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="2.5" fill="currentColor" stroke="none" /></>,
+  pin: <><path d="M19 10c0 5-7 10-7 10S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.3"/></>,
+  road: <><path d="M9 4 5 20m10-16 4 16m-7-16v3m0 4v2m0 4v3"/></>,
+  plane: <><path d="M22 3c-1-1-3 0-4 1l-4 4L4 6l-2 2 8 4-4 4-3-.5L2 17l4 2 1 3 2-1v-3l4-4 4 8 2-2-2-10 4-4c1-1 2-2 1-3Z"/></>,
+  train: <><rect x="5" y="3" width="14" height="15" rx="4"/><path d="M5 11h14M12 3v8M8 18l-2 3m10-3 2 3"/><path d="M9 14h.01M15 14h.01" strokeWidth="2.8"/></>,
+  bus: <><rect x="4" y="4" width="16" height="15" rx="3"/><path d="M4 12h16M7 19v2m10-2v2m-9-6h.01m8 0h.01"/></>,
+  list: <path d="M8 5h12M8 12h12M8 19h12M4 5h.01M4 12h.01M4 19h.01" />,
+  calc: <><rect x="5" y="3" width="14" height="18" rx="3"/><path d="M8 8h8m-8 5h.01m4 0h.01m4 0h.01m-8 4h.01m4 0h.01m4 0h.01"/></>,
+  location: <path d="M20 4 10 21l-1-7-7-1L20 4Z" />,
+  chevron: <path d="m7 10 5 5 5-5" />,
+  info: <><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></>,
+  shield: <><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3Z"/><path d="m9 12 2 2 4-4"/></>,
+};
 
-  return (
-    <BrowserRouter>
-
-      <Navbar />
-
-      <Routes>
-        <Route path="/" Component={Home} />
-        <Route path="/flights" Component={Flights} />
-        <Route path="/info" Component={Info} />
-        <Route path="/support" Component={Support} />
-      </Routes>
-
-      <Footer />
-
-    </BrowserRouter>
-  )
+function Icon({ name, size = 22, ...props }) {
+  return <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}>{icons[name] || icons.arrow}</svg>;
 }
 
-export default App
+function Brand() {
+  return <a href="#top" className="sc-brand" aria-label="SkyClub India home">
+    <span className="sc-brand-mark"><Icon name="location" size={19}/></span>
+    <span>SkyClub <small>India</small></span>
+  </a>;
+}
+
+function JourneyArt() {
+  const contour = 'M-37 116C24 155 54 106 119 107c62 0 67 83 123 97 55 14 83-64 154-48 44 10 53 55 132 66 45 5 100-69 146-58';
+  const path = 'M110 304C152 292 141 254 181 230s63 28 99 4c35-23 30-63 63-78 22-10 57-6 89-34';
+  return <div className="sc-art" aria-hidden="true">
+    <svg className="sc-map" viewBox="0 0 530 428" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <pattern id="sc-check" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.1" fill="#758f82" opacity=".25"/></pattern>
+        <linearGradient id="sc-map-paper" x1="0" x2="1" y1="0" y2="1"><stop stopColor="#eaf2e8"/><stop offset="1" stopColor="#dbe9df"/></linearGradient>
+        <filter id="sc-map-shadow" x="-60%" width="220%" y="-60%" height="220%"><feDropShadow dx="0" dy="7" stdDeviation="8" floodColor="#294739" floodOpacity=".15"/></filter>
+      </defs>
+      <rect width="530" height="428" fill="url(#sc-map-paper)"/>
+      <path d="M-32 44C69 31 117 5 181 41c61 34 70 76 127 67 49-8 53-56 116-74 50-14 72 9 139-17v-30H-32Zm551 347c-113 1-84-72-149-73-58-1-53 75-128 69-45-4-47-33-94-33-58 0-39 48-150 65v23h540Z" fill="#c5dcd3" opacity=".78"/>
+      <path d="M540 292c-31 18-60 11-84 29-19 15-18 37-47 50-18 8-35 3-48 24-7 11-9 26-15 37h190Z" fill="#cfe1e6"/>
+      <path d="M540 311c-31 14-52 11-71 27-18 15-15 31-46 48-18 10-29 9-41 26" fill="none" stroke="#edf4f2" strokeWidth="2.5"/>
+      <rect width="530" height="428" fill="url(#sc-check)"/>
+      {[0, 28, 57, 84, 111, -85, -55, -28].map(d => <path key={d} d={contour} transform={'translate(0 '+d+')'} fill="none" stroke="#b8ccc0" strokeWidth="1.07" opacity=".75"/>)}
+      <g fill="none" stroke="#fcfbf5" strokeWidth="3" opacity=".92">
+        <path d="M-17 293c88 7 87-51 153-69 61-18 91 49 142 45s75-57 115-49c52 10 58 43 148 19"/>
+        <path d="M38-14c17 95 58 114 66 176 5 50-48 64-64 108s46 101 27 171M270-10c-30 63-24 107 21 141s89 11 118 46c36 42 16 90 65 138 17 16 47 21 71 17M164 430c27-28 64-62 60-114-4-39-32-67-11-103s41-22 52-75"/>
+      </g>
+      <path d={path} fill="none" stroke="#fdfbf5" strokeWidth="11" strokeLinecap="round"/>
+      <path d={path} fill="none" stroke="#c95036" strokeWidth="4" strokeLinecap="round" strokeDasharray="5 9"/>
+      <g transform="translate(110 304)" filter="url(#sc-map-shadow)"><circle r="18" fill="#fdfcf5"/><circle r="9" fill="#263b33"/><circle r="3" fill="#fdfcf5"/></g>
+      <g transform="translate(280 233)" filter="url(#sc-map-shadow)"><circle r="23" fill="#fdfcf5"/><path d="M-8 1 10-9 2 10 0 2Z" fill="#254639" stroke="#254639" strokeWidth="2" strokeLinejoin="round"/></g>
+      <g transform="translate(432 112)" filter="url(#sc-map-shadow)"><path d="M0 22c-4-4-20-17-20-29a20 20 0 0 1 40 0c0 12-16 25-20 29Z" fill="#b6412a" stroke="#fff8ee" strokeWidth="3"/><circle cy="-7" r="7" fill="#fff8ee"/></g>
+      <g transform="translate(465 52)" fill="none" stroke="#576f62" opacity=".7"><circle r="19"/><path d="M0-12v24m-12-12h24"/><path d="m0-10 2 10H-2Z" fill="#576f62"/><text x="-3" y="-24" fill="#576f62" stroke="none" fontSize="8" fontFamily="sans-serif" fontWeight="700">N</text></g>
+    </svg>
+    <span className="sc-art-label sc-art-start"><span/> Start here</span>
+    <span className="sc-art-label sc-art-end"><span/> Your destination</span>
+    <div className="sc-art-caption"><span><Icon name="road" size={19}/></span><div><strong>Every leg, in one place</strong><small>Door to door, not just airport to airport.</small></div></div>
+  </div>;
+}
+
+function PlaceField({ id, label, value, onChange, placeholder, icon, invalid }) {
+  const [focused, setFocused] = useState(false);
+  const [active, setActive] = useState(-1);
+  const suggestions = focused && value.trim().length >= 2
+    ? suggestPlaces(value).filter(place => place.label.toLowerCase() !== value.trim().toLowerCase()).slice(0, 5)
+    : [];
+  const open = suggestions.length > 0;
+  function choose(place) {
+    onChange(place.label);
+    setFocused(false);
+    setActive(-1);
+  }
+  function keyDown(event) {
+    if (event.key === 'Escape' && open) { event.stopPropagation(); setFocused(false); setActive(-1); }
+    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !open) {
+      setFocused(true);
+      return;
+    }
+    if (open && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+      event.preventDefault();
+      const direction = event.key === 'ArrowDown' ? 1 : -1;
+      setActive(index => index < 0 ? (direction > 0 ? 0 : suggestions.length - 1) : (index + direction + suggestions.length) % suggestions.length);
+    }
+    if (event.key === 'Enter' && open && suggestions[active]) {
+      event.preventDefault();
+      choose(suggestions[active]);
+    }
+  }
+  return <div className="sc-place" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) { setFocused(false); setActive(-1); } }}>
+    <span className={'sc-field-icon sc-field-' + icon}><Icon name={icon} size={20}/></span>
+    <div className="sc-field-body">
+      <label htmlFor={id}>{label}</label>
+      <input id={id} name={id} role="combobox" aria-expanded={open} aria-autocomplete="list"
+        aria-controls={open ? id + '-places' : undefined}
+        aria-activedescendant={open && suggestions[active] ? id + '-option-' + active : undefined}
+        aria-invalid={invalid || undefined} value={value}
+        placeholder={placeholder} autoComplete="off" maxLength={160} spellCheck={false}
+        onFocus={() => setFocused(true)}
+        onChange={event => { onChange(event.target.value); setActive(-1); setFocused(true); }}
+        onKeyDown={keyDown}/>
+    </div>
+    {open && <ul id={id + '-places'} role="listbox" aria-label={label + ' suggestions'} className="sc-places">
+      {suggestions.map((place, index) => <li key={place.label} role="option" id={id + '-option-' + index} aria-selected={active === index}
+        onMouseDown={event => event.preventDefault()} onClick={() => choose(place)} className={active === index ? 'is-active' : ''}>
+        <Icon name="pin" size={17}/><span><strong>{place.label}</strong>{place.detail && <small>{place.detail}</small>}</span>
+      </li>)}
+    </ul>}
+  </div>;
+}
+
+function modeIcon(label) {
+  if (/flight|fly|air/i.test(label)) return 'plane';
+  if (/rail|train/i.test(label)) return 'train';
+  if (/bus|coach/i.test(label)) return 'bus';
+  return 'road';
+}
+
+function LegLink({ leg }) {
+  if (!/^https:\/\//i.test(leg.href || '')) return <span className="sc-no-link">Check separately</span>;
+  return <a className="sc-leg-link" href={leg.href} target="_blank" rel="noopener noreferrer">
+    {leg.action || 'Check this leg'} <Icon name="external" size={15}/>
+  </a>;
+}
+
+const inrFormat = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
+const costFields = [['ticket', 'Ticket'], ['transfer', 'Transfers'], ['bags', 'Luggage']];
+
+function CostCalculator() {
+  const [costs, setCosts] = useState({ ticket: '', transfer: '', bags: '' });
+  const values = Object.values(costs);
+  const totalPaise = values.reduce((sum, value) => {
+    const number = Number(value);
+    return Number.isFinite(number) && number >= 0 ? sum + Math.round(number * 100) : sum;
+  }, 0);
+  return <details className="sc-calculator">
+    <summary>
+      <span className="sc-mode-icon"><Icon name="calc"/></span>
+      <span className="sc-option-copy"><strong>Estimate the total cost</strong><small>Add your own prices, including the bits around the ticket.</small></span>
+      <span className="sc-disclosure"><Icon name="chevron" size={20}/></span>
+    </summary>
+    <div className="sc-calc-inner">
+      <div className="sc-calc-fields">
+        {costFields.map(([id, label]) => <label key={id}>{label} (₹)
+          <input type="number" inputMode="decimal" min="0" max="10000000" step="0.01" placeholder="0"
+            value={costs[id]} onChange={event => {
+              const value = event.target.value;
+              if (value === '' || (Number(value) >= 0 && Number(value) <= 10000000)) {
+                setCosts(previous => ({ ...previous, [id]: value }));
+              }
+            }}/>
+        </label>)}
+      </div>
+      <p className="sc-calc-total"><span>Your estimated total</span><output aria-live="polite">{values.some(Boolean) ? inrFormat.format(totalPaise / 100) : '—'}</output></p>
+    </div>
+  </details>;
+}
+
+function TripResults({ trip, headingRef, onEdit }) {
+  return <section className="sc-results sc-shell" aria-labelledby="sc-results-title" id="trip-plan">
+    <div className="sc-result-heading">
+      <div>
+        <p className="sc-kicker">YOUR TRIP PLAN</p>
+        <h2 id="sc-results-title" tabIndex="-1" ref={headingRef}>{trip.title || trip.origin + ' to ' + trip.destination}</h2>
+        <p className="sc-result-description">{trip.origin} → {trip.destination}</p>
+      </div>
+      <button type="button" className="sc-quiet-button" onClick={onEdit}>Edit trip</button>
+    </div>
+    {trip.note && <p className="sc-trip-note"><Icon name="info" size={20}/><span>{trip.note}</span></p>}
+    <div className="sc-option-stack">
+      {trip.options.map((option, index) => <details key={option.id} className="sc-option" open={index === 0}>
+        <summary>
+          <span className="sc-mode-icon"><Icon name={modeIcon(option.label)}/></span>
+          <span className="sc-option-copy"><strong>{option.label}</strong>{option.caption && <small>{option.caption}</small>}</span>
+          <span className="sc-disclosure"><Icon name="chevron" size={20}/></span>
+        </summary>
+        <ol className="sc-leg-list">
+          {option.legs.map((leg, legIndex) => <li key={leg.label + '-' + legIndex}>
+            <span className="sc-leg-index">{legIndex + 1}</span>
+            <div><strong>{leg.label}</strong><p>{[leg.from, leg.to].filter(Boolean).join(' → ')}</p>{leg.detail && <small className="sc-leg-detail">{leg.detail}</small>}</div>
+            <LegLink leg={leg}/>
+          </li>)}
+        </ol>
+      </details>)}
+    </div>
+    <CostCalculator/>
+    {trip.sources?.length > 0 && <details className="sc-sources"><summary>Where these route details come from</summary>
+      <ul>{trip.sources.map(source => <li key={source.href}><a href={source.href} target="_blank" rel="noopener noreferrer">{source.label}</a> <span> · Checked {source.checked}</span></li>)}</ul>
+    </details>}
+    <p className="sc-trust"><Icon name="shield" size={17}/> Check live times, fares and connection buffers with each provider before booking.</p>
+  </section>;
+}
+
+const steps = [
+  ['pin', 'Pin both ends', 'Enter a street address, landmark, station or latitude and longitude. Use the exact place when you know it.'],
+  ['list', 'See the whole journey', 'Look at the first ride, the main journey and how to reach your door at the other end.'],
+  ['external', 'Check and book', 'Open maps and travel sites to see current details and book directly when you’re ready.'],
+];
+
+export default function App() {
+  const uid = useId().replace(/:/g, '');
+  const originId = 'sc-origin-' + uid;
+  const destinationId = 'sc-destination-' + uid;
+  const [origin, setOrigin] = useState('');
+  const [destination, setDestination] = useState('');
+  const [error, setError] = useState(null);
+  const [trip, setTrip] = useState(null);
+  const headingRef = useRef(null);
+  useEffect(() => {
+    if (trip) headingRef.current?.focus();
+  }, [trip]);
+
+  function focusPlace(id) {
+    document.getElementById(id)?.focus();
+  }
+
+  function buildTrip(from, to) {
+    const a = from.trim();
+    const b = to.trim();
+    if (!a || !b) {
+      setError({ field: !a ? 'origin' : 'destination', text: !a ? 'Add a starting point to plan your trip.' : 'Add a destination to plan your trip.' });
+      focusPlace(!a ? originId : destinationId);
+      return;
+    }
+    if (a.toLowerCase() === b.toLowerCase()) {
+      setError({ field: 'destination', text: 'Choose a destination different from your starting point.' });
+      focusPlace(destinationId);
+      return;
+    }
+    try {
+      const next = planTrip(a, b);
+      if (!next?.options?.length) throw new Error('No plan');
+      setTrip(next);
+      setError(null);
+    } catch (error) {
+      const safeMessage = ['Use a valid latitude and longitude.', 'Choose a destination different from where you’re starting.'].includes(error?.message);
+      setError({ field: null, text: safeMessage ? error.message : 'SkyClub couldn’t prepare this trip. Try a more specific place name or address.' });
+    }
+  }
+
+  function onExample(example) {
+    setOrigin(example.origin);
+    setDestination(example.destination);
+    buildTrip(example.origin, example.destination);
+  }
+
+  return <div id="top" className="sc-site">
+    <a href="#plan" className="sc-skip">Skip to trip planner</a>
+    <header className="sc-header">
+      <div className="sc-shell sc-header-inner">
+        <Brand/>
+        <nav aria-label="Main navigation">
+          <a className="sc-how-link" href="#how-it-works">How it works</a>
+          <a className="sc-header-cta" href="#plan">Plan a trip <Icon name="arrow" size={16}/></a>
+        </nav>
+      </div>
+    </header>
+    <main>
+      <section className="sc-hero sc-shell" aria-labelledby="sc-home-title">
+        <div className="sc-intro">
+          <p className="sc-kicker"><span></span> DOOR-TO-DOOR TRIP PLANNER</p>
+          <h1 id="sc-home-title">Plan your trip.<br/> <em>Every step of it.</em></h1>
+          <p className="sc-hero-copy">From your front door to the final stop. See which flights, trains and buses to check, and how to get the rest of the way.</p>
+          <form id="plan" className="sc-plan-form" onSubmit={event => { event.preventDefault(); buildTrip(origin, destination); }} noValidate>
+            <div className="sc-fields">
+              <PlaceField id={originId} label="Starting from" value={origin} placeholder="City, building or address" icon="dot"
+                invalid={error?.field === 'origin'} onChange={value => { setOrigin(value); setError(null); }}/>
+              <PlaceField id={destinationId} label="Going to" value={destination} placeholder="City, building or address" icon="pin"
+                invalid={error?.field === 'destination'} onChange={value => { setDestination(value); setError(null); }}/>
+              <button type="button" className="sc-swap" aria-label="Swap starting point and destination" title="Swap places"
+                onClick={() => { setOrigin(destination); setDestination(origin); setError(null); }}><Icon name="swap" size={18}/></button>
+            </div>
+            {error && <p className="sc-error" role="alert">{error.text}</p>}
+            <button className="sc-submit" type="submit">Plan my trip <Icon name="arrow" size={21}/></button>
+          </form>
+          {examples.length > 0 && <div className="sc-examples">
+            <span>Try an example</span>
+            <div className="sc-example-list">
+              {examples.map(example => <button type="button" key={example.origin + ' → ' + example.destination}
+                onClick={() => onExample(example)}>{example.shortLabel || example.origin + ' → ' + example.destination} <Icon name="external" size={13}/></button>)}
+            </div>
+          </div>}
+        </div>
+        <JourneyArt/>
+      </section>
+      {trip && <TripResults key={trip.origin + '|' + trip.destination} trip={trip} headingRef={headingRef} onEdit={() => focusPlace(originId)}/>}
+      <section className="sc-how" id="how-it-works" aria-labelledby="sc-how-title">
+        <div className="sc-shell">
+          <p className="sc-kicker">HOW SKYCLUB WORKS</p>
+          <h2 id="sc-how-title">See more than the main ride.</h2>
+          <div className="sc-how-grid">
+            {steps.map(([icon, title, body], index) => <article key={title} className="sc-step">
+              <div className="sc-step-top"><span><Icon name={icon}/></span><small>0{index + 1}</small></div>
+              <h3>{title}</h3><p>{body}</p>
+            </article>)}
+          </div>
+        </div>
+      </section>
+    </main>
+    <footer className="sc-footer">
+      <div className="sc-shell sc-footer-inner">
+        <Brand/>
+        <p>SkyClub India helps you plan. Travel providers handle bookings, payments and support.</p>
+        <a href="#plan">Plan another trip <Icon name="arrow" size={16}/></a>
+      </div>
+    </footer>
+  </div>;
+}

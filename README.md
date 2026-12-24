@@ -1,44 +1,23 @@
-# <img src="https://github.com/ManavMehta-Official/SkyClub/blob/main/logo.svg" width="25" title="logo">SkyClub India
-> A website for searching cheap flight deals accross the world. <br />
+# SkyClub India
 
-[<kbd> <br> SkyClub India Website <br> </kbd>](https://skyclub-india.vercel.app/)
+SkyClub helps people plan the trip between two places, including the ride to a departure hub and the final ride to an exact address. It does not sell tickets, quote live fares, or assume a connection is available.
 
-### 🧑‍💻 Contributors
+## Door-to-door preview
 
-[<kbd> <br> Manav Mehta (Developer)<br> </kbd>](https://github.com/ManavMehta-Official)
-&nbsp;
-[<kbd> <br> Srihita Saroj (UI/UX)<br> </kbd>](https://github.com/srihita0206)
+- Enter a place name, a full address with city, or latitude and longitude. Suggestions cover a small set of places; unmatched text stays usable.
+- Try **Bengaluru → Manipal Institute of Technology** or **Dharwad → Sikkim Manipal Institute of Technology**. The planner shows options to check, their legs, and reference links where available.
+- Test an arbitrary address, two places in the same city, and a coordinate pair. Unknown hubs are labeled as a lookup, not a known station.
+- Booking and routing checks are outbound links. Partners receive the fields needed for a search when a traveller opens a link. There are no affiliate tracking codes, payments, accounts, or third-party page analytics in this preview.
 
+```sh
+npm ci
+npm test
+npm run build
+npm run dev
+```
 
-## <code>1.</code>&nbsp; Latest Update Features
-<ul>
-  <li>Added International Routes.</li>
-  <li>New UI & UX.</li>
-  <li>Better Mobile & Tablet Experience.</li>
-  <li>Supports Direct & Layover Flights.</li>
-  <li>Recommended & Flight Quality Labels.</li>
-  <li>Fixed Calendar Showing Past Dates.</li>
-</ul>
+The revamp uses the repository's React and Vite setup. No API key is needed for the planner. The previous flight API and its regression tests remain in the repo; the new interface does not call it. A future live fare provider must be licensed, tested for the target routes, and explicitly separate live from indicative or unavailable data.
 
-## <code>2.</code>&nbsp; Upcoming Update Features
-<ul>
-  <li>Flight Price Tracking.</li>
-  <li>Cheapest Deal Notifier.</li>
-  <li>Display upto 2000 Flight Deals.</li>
-</ul>
+## Credits
 
-## <code>3.</code>&nbsp; Project Information
-<ul>
-  <li>Date of Release: <code>11/11/2023</code></li>
-  <li>Latest Version Release: <code>20/12/2023</code></li>
-  <li>Version: <code>1.1.0 (Stable Release)</code></li>
-</ul>
-
-
-
-
-## Running SkyClub
-
-Run `npm ci`, `npm test`, and `npm run build`. Use `npm run dev` for the interface or `vercel dev` to exercise the Vercel API locally.
-
-Configure `FLIGHTS_API_URL` (an HTTPS Tequila-compatible search endpoint) and `FLIGHTS_API_KEY` in the Vercel project’s server environment for live fares. These variables are not sent to the browser. Existing deployments can temporarily use their previous environment variable names, but should migrate to the unprefixed names and rotate any key previously included in a client build. Without a working provider, the search shows an unavailable message rather than mock fares.
+SkyClub was originally developed by [Manav Mehta](https://github.com/ManavMehta-Official), with UI/UX by [Srihita Saroj](https://github.com/srihita0206). The historical flight-search releases remain in the repository history.
