@@ -161,45 +161,111 @@ function CostCalculator() {
   </details>;
 }
 
-function TripResults({ trip, headingRef, onEdit }) {
+const providerEnabled = import.meta.env.VITE_SKYCLUB_ADDRESS_LOOKUP === '1';
+
+const roundedINR = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
+const estimatedStatuses = {
+  estimate: ['Planning estimate', 'estimate'],
+  partial: ['Partial estimate', 'partial'],
+  unavailable: ['Estimate unavailable', 'unavailable'],
+};
+
+function formatMinutes(minutes) {
+  const total = Math.round(minutes);
+  const days = Math.floor(total / 1440);
+  const hours = Math.floor((total % 1440) / 60);
+  const mins = total % 60;
+  return [days && days + 'd', hours && hours + 'h', mins && mins + 'm'].filter(Boolean).join(' ') || '0 min';
+}
+
+function formatRange(values, format) {
+  if (!Array.isArray(values) || values.length !== 2) return null;
+  const [low, high] = values;
+  if (![low, high].every(Number.isFinite) || low < 0 || high < low) return null;
+  return low === high ? format(low) : format(low) + ' – ' + format(high);
+}
+
+function ComparisonCard({ option }) {
+  const time = formatRange(option.estimate?.time, formatMinutes);
+  const cost = formatRange(option.estimate?.cost, roundedINR.format);
+  const status = time && cost ? (option.estimate?.status || 'estimate') : time || cost ? 'partial' : 'unavailable';
+  const [statusLabel, statusClass] = estimatedStatuses[status] || estimatedStatuses.unavailable;
+  const scope = option.estimate?.timeScope;
+  const timeLabel = scope === 'door-to-door' ? 'Estimated door-to-door time'
+    : scope === 'in-air-model' ? 'Estimated time in the air'
+    : scope === 'main-leg' ? 'Estimated main-leg time'
+    : scope === 'regional-reference' ? 'Regional reference time'
+    : 'Estimated travel time';
+  const costScope = option.estimate?.costScope;
+  const costLabel = costScope === 'fuel-only' ? 'Fuel only · per vehicle'
+    : costScope === 'ticket-reference' ? 'Ticket only · per person'
+    : costScope === 'regional-reference' ? 'Regional budget · per person'
+    : option.estimate?.costUnit === 'vehicle' ? 'Estimated cost per vehicle' : 'Estimated cost per person';
+  const headingId = useId();
+  return <article className="sc-comparison" aria-labelledby={headingId}>
+    <div className="sc-comparison-main">
+      <header className="sc-comparison-head">
+        <span className={'sc-mode-icon sc-transport-' + modeIcon(option.label)}><Icon name={modeIcon(option.label)}/></span>
+        <h3 id={headingId}>{option.label}</h3>
+        <span className={'sc-estimate-status sc-status-' + statusClass}>{statusLabel}</span>
+      </header>
+      <dl className="sc-comparison-metrics">
+        <div>
+          <dt>{timeLabel}</dt>
+          <dd className={time ? '' : 'sc-metric-empty'}>{time || 'Not available'}</dd>
+        </div>
+        <div>
+          <dt>{costLabel}</dt>
+          <dd className={cost ? '' : 'sc-metric-empty'}>{cost || 'Not available'}</dd>
+        </div>
+      </dl>
+      {option.caption && <p className="sc-comparison-caption">{option.caption}</p>}
+      <p className="sc-estimate-note">{option.estimate?.note || (!time && !cost ? 'SkyClub doesn’t have time or cost estimates for this option yet.' : 'For planning only. Prices and travel times can vary.')}</p>
+    </div>
+    {option.legs?.length > 0 && <details className="sc-verify">
+      <summary>Trip legs and verification links <span className="sc-disclosure"><Icon name="chevron" size={17}/></span></summary>
+      <ol className="sc-leg-list">
+        {option.legs.map((leg, legIndex) => <li key={leg.label + '-' + legIndex}>
+          <span className="sc-leg-index">{legIndex + 1}</span>
+          <div><strong>{leg.label}</strong><p>{[leg.from, leg.to].filter(Boolean).join(' → ')}</p>{leg.detail && <small className="sc-leg-detail">{leg.detail}</small>}</div>
+          <LegLink leg={leg}/>
+        </li>)}
+      </ol>
+    </details>}
+  </article>;
+}
+
+function TripResults({ trip, headingRef, onEdit, refining }) {
   return <section className="sc-results sc-shell" aria-labelledby="sc-results-title" id="trip-plan">
     <div className="sc-result-heading">
       <div>
-        <p className="sc-kicker">YOUR TRIP PLAN</p>
-        <h2 id="sc-results-title" tabIndex="-1" ref={headingRef}>{trip.title || trip.origin + ' to ' + trip.destination}</h2>
+        <p className="sc-kicker">TRIP COMPARISON</p>
+        <h2 id="sc-results-title" tabIndex="-1" ref={headingRef}>Compare your ways to travel</h2>
         <p className="sc-result-description">{trip.origin} → {trip.destination}</p>
       </div>
       <button type="button" className="sc-quiet-button" onClick={onEdit}>Edit trip</button>
     </div>
-    {trip.note && <p className="sc-trip-note"><Icon name="info" size={20}/><span>{trip.note}</span></p>}
-    <div className="sc-option-stack">
-      {trip.options.map((option, index) => <details key={option.id} className="sc-option" open={index === 0}>
-        <summary>
-          <span className="sc-mode-icon"><Icon name={modeIcon(option.label)}/></span>
-          <span className="sc-option-copy"><strong>{option.label}</strong>{option.caption && <small>{option.caption}</small>}</span>
-          <span className="sc-disclosure"><Icon name="chevron" size={20}/></span>
-        </summary>
-        <ol className="sc-leg-list">
-          {option.legs.map((leg, legIndex) => <li key={leg.label + '-' + legIndex}>
-            <span className="sc-leg-index">{legIndex + 1}</span>
-            <div><strong>{leg.label}</strong><p>{[leg.from, leg.to].filter(Boolean).join(' → ')}</p>{leg.detail && <small className="sc-leg-detail">{leg.detail}</small>}</div>
-            <LegLink leg={leg}/>
-          </li>)}
-        </ol>
-      </details>)}
+    <div className="sc-comparison-intro"><Icon name="info" size={18}/><span>Compare the estimates together. Some times cover only one leg. None are live fares or confirmed schedules.</span></div>
+    {refining && <p className="sc-trip-context" role="status">Checking the road route for your exact locations…</p>}
+    {trip.straightLineKm !== null && trip.straightLineKm !== undefined && <p className="sc-trip-context">About {trip.straightLineKm.toLocaleString('en-IN')} km in a straight line. The actual route can be longer.</p>}
+    <div className="sc-comparison-grid">
+      {trip.options.map(option => <ComparisonCard key={option.id} option={option}/>)}
     </div>
+    {trip.note && <p className="sc-trip-context"><Icon name="info" size={17}/><span>{trip.note}</span></p>}
+    {trip.matchedPlaces && <p className="sc-trip-context">Matched places: {trip.matchedPlaces.join(' → ')}</p>}
+    {(trip.roadProvider || trip.matchedPlaces) && <p className="sc-trust">Address and road data: <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">Geoapify</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a></p>}
     <CostCalculator/>
     {trip.sources?.length > 0 && <details className="sc-sources"><summary>Where these route details come from</summary>
       <ul>{trip.sources.map(source => <li key={source.href}><a href={source.href} target="_blank" rel="noopener noreferrer">{source.label}</a> <span> · Checked {source.checked}</span></li>)}</ul>
     </details>}
-    <p className="sc-trust"><Icon name="shield" size={17}/> Check live times, fares and connection buffers with each provider before booking.</p>
+    <p className="sc-trust"><Icon name="shield" size={17}/> Check current schedules, fares and connection time with the provider before booking.</p>
   </section>;
 }
 
 const steps = [
   ['pin', 'Pin both ends', 'Enter a street address, landmark, station or latitude and longitude. Use the exact place when you know it.'],
-  ['list', 'See the whole journey', 'Look at the first ride, the main journey and how to reach your door at the other end.'],
-  ['external', 'Check and book', 'Open maps and travel sites to see current details and book directly when you’re ready.'],
+  ['list', 'Compare your options', 'See available time and cost estimates together, plus what’s included on each route.'],
+  ['external', 'Verify when you’re ready', 'Open a route link to check live details or book directly with a provider.'],
 ];
 
 export default function App() {
@@ -211,9 +277,12 @@ export default function App() {
   const [error, setError] = useState(null);
   const [trip, setTrip] = useState(null);
   const headingRef = useRef(null);
+  const requestRef = useRef(null);
+  const [refining, setRefining] = useState(false);
+  useEffect(() => () => requestRef.current?.abort(), []);
   useEffect(() => {
     if (trip) headingRef.current?.focus();
-  }, [trip]);
+  }, [trip?.origin, trip?.destination]);
 
   function focusPlace(id) {
     document.getElementById(id)?.focus();
@@ -232,11 +301,33 @@ export default function App() {
       focusPlace(destinationId);
       return;
     }
+    requestRef.current?.abort();
+    setRefining(false);
     try {
       const next = planTrip(a, b);
       if (!next?.options?.length) throw new Error('No plan');
       setTrip(next);
       setError(null);
+      if (providerEnabled) {
+        const controller = new AbortController();
+        requestRef.current = controller;
+        setRefining(true);
+        fetch('/api/route-details', {
+          method: 'POST',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify(next.locations),
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5500)]),
+        }).then(response => response.ok ? response.json() : null)
+          .then(result => {
+            if (!result || controller.signal.aborted || !result.road && (!result.origin || !result.destination)) return;
+            setTrip(previous => {
+              if (previous !== next) return previous;
+              try { return planTrip(a,b,result); } catch { return previous; }
+            });
+          }).catch(() => {}).finally(() => {
+            if (requestRef.current === controller) setRefining(false);
+          });
+      }
     } catch (error) {
       const safeMessage = ['Use a valid latitude and longitude.', 'Choose a destination different from where you’re starting.'].includes(error?.message);
       setError({ field: null, text: safeMessage ? error.message : 'SkyClub couldn’t prepare this trip. Try a more specific place name or address.' });
@@ -265,7 +356,7 @@ export default function App() {
         <div className="sc-intro">
           <p className="sc-kicker"><span></span> DOOR-TO-DOOR TRIP PLANNER</p>
           <h1 id="sc-home-title">Plan your trip.<br/> <em>Every step of it.</em></h1>
-          <p className="sc-hero-copy">From your front door to the final stop. See which flights, trains and buses to check, and how to get the rest of the way.</p>
+          <p className="sc-hero-copy">From your front door to the final stop. Compare the time and cost of travelling by flight, train, bus or road where estimates are available.</p>
           <form id="plan" className="sc-plan-form" onSubmit={event => { event.preventDefault(); buildTrip(origin, destination); }} noValidate>
             <div className="sc-fields">
               <PlaceField id={originId} label="Starting from" value={origin} placeholder="City, building or address" icon="dot"
@@ -277,6 +368,7 @@ export default function App() {
             </div>
             {error && <p className="sc-error" role="alert">{error.text}</p>}
             <button className="sc-submit" type="submit">Plan my trip <Icon name="arrow" size={21}/></button>
+            {providerEnabled && <p className="sc-provider-note">Planning sends these places to Geoapify to calculate road directions.</p>}
           </form>
           {examples.length > 0 && <div className="sc-examples">
             <span>Try an example</span>
@@ -288,7 +380,7 @@ export default function App() {
         </div>
         <JourneyArt/>
       </section>
-      {trip && <TripResults key={trip.origin + '|' + trip.destination} trip={trip} headingRef={headingRef} onEdit={() => focusPlace(originId)}/>}
+      {trip && <TripResults key={trip.origin + '|' + trip.destination} trip={trip} headingRef={headingRef} refining={refining} onEdit={() => focusPlace(originId)}/>}
       <section className="sc-how" id="how-it-works" aria-labelledby="sc-how-title">
         <div className="sc-shell">
           <p className="sc-kicker">HOW SKYCLUB WORKS</p>

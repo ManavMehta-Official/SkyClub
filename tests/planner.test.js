@@ -16,13 +16,15 @@ test('Bengaluru to MIT offers genuine named air and rail hubs and links to the f
   assert.ok(result.sources.length);
 });
 
-test('Dharwad to SMIT uses Bagdogra and New Jalpaiguri and does not imply a direct service', () => {
+test('Dharwad to SMIT uses Bagdogra and New Mal and does not imply a direct service', () => {
   const result = planTrip('Dharwad','MIT Sikkim');
   assert.equal(result.verifiedGuide,true);
-  assert.match(result.note,/direct service .+ is not assumed/i);
+  assert.match(result.note,/direct service is not assumed/i);
   assert.match(result.options[0].legs[1].from,/HBX/);
   assert.match(result.options[0].legs[1].to,/IXB/);
-  assert.match(result.options[1].legs[1].to,/NJP/);
+  assert.ok(result.options[1].legs.some(leg=>leg.to.includes('NMZ')));
+  assert.deepEqual(result.options.map(x=>x.id),['flight','train','bus','road']);
+  assert.ok(result.options.every(x=>x.estimate.time?.length===2));
   assert.ok(result.sources.some(x=>x.href.includes('smu.edu.in')));
 });
 
@@ -72,3 +74,17 @@ test('suggestions match aliases, examples are usable, and unknown destinations s
   for (const {origin,destination} of examples) assert.ok(planTrip(origin,destination).options.length >= 2);
 });
 
+
+test('all mode results include estimates and optional mapped road overrides only driving', () => {
+  const original = planTrip('Bengaluru','MIT Manipal');
+  assert.ok(original.options.every(x => x.estimate.time?.length === 2));
+  const result = planTrip('Bengaluru','MIT Manipal',{
+    origin:{lat:12.9,lon:77.6,label:'Bengaluru'},
+    destination:{lat:13.35,lon:74.79,label:'MIT Manipal, Manipal'},
+    road:{km:401.8,minutes:385}
+  });
+  assert.deepEqual(result.options.find(x=>x.id==='road').estimate.time,[385,385]);
+  assert.equal(result.options.find(x=>x.id==='road').estimate.cost,null);
+  assert.equal(result.roadProvider,true);
+  assert.deepEqual(result.options.find(x=>x.id==='bus').estimate,original.options.find(x=>x.id==='bus').estimate);
+});

@@ -1,3 +1,4 @@
+import { estimateTrip } from './estimates.js';
 // SkyClub plans paths to check. It never treats static reference data as inventory.
 const date = '2026-12-24';
 const source = (label, href) => ({ label, href, checked: date });
@@ -148,7 +149,7 @@ function busViaManipal(a,b) {
   };
 }
 
-export function planTrip(origin, destination) {
+export function planTrip(origin, destination, provider = null) {
   const a = resolve(origin);
   const b = resolve(destination);
   if ([a, b].some(p => coordRE.test(p.label) && !p.coords)) throw new Error('Use a valid latitude and longitude.');
@@ -157,13 +158,24 @@ export function planTrip(origin, destination) {
   const sameKnown = exact(a.label) && exact(b.label) && a.city?.id === b.city?.id;
   if (sameInput || sameKnown) throw new Error('Choose a destination different from where you’re starting.');
 
+  function useProviderPoint(place, point) {
+    if (!point || typeof point.label !== 'string') return;
+    const coords = parseCoordinates(point.lat + ',' + point.lon);
+    if (!coords) return;
+    place.coords = coords;
+    place.query = coords;
+  }
+  if (provider) {
+    useProviderPoint(a, provider.origin);
+    useProviderPoint(b, provider.destination);
+  }
   const pair = a.city?.id + ':' + b.city?.id;
   let title = 'Choose a way to travel';
-  let note = 'These are planning links, not live fares or confirmed connections. Open a link to verify your dates and exact stops.';
+  let note = 'These are not live fares or schedules. Places outside the reference data can use a known city or coordinates; an exact road route needs a connected routing provider.';
   let options;
   if (pair === 'bengaluru:manipal') {
     title = 'Three ways to reach Manipal';
-    note = 'Udupi is the campus rail gateway. Flights arrive in Mangaluru and need a road transfer. Check dates, pickup points, and connection time before booking.';
+    note = 'Udupi is the campus rail gateway. Flights arrive in Mangaluru and need a road transfer. Times use city-to-campus reference points, not exact pickup addresses.';
     options = [
       busViaManipal(a,b),
       byMode('train',a,b,'Check rail to Udupi, then an auto or taxi to campus.'),
@@ -172,10 +184,20 @@ export function planTrip(origin, destination) {
     ];
   } else if (pair === 'dharwad:smit') {
     title = 'Getting to SMIT in Majitar';
-    note = 'Bagdogra and New Jalpaiguri are gateways to check. Check hub connections separately; a direct service from Dharwad or Hubballi is not assumed.';
+    note = 'These are regional planning benchmarks, not a dated itinerary to the campus entrance. A direct service is not assumed. Allow extra time for transfers.';
     options = [
       byMode('flight',a,b,'Check Hubballi to Bagdogra, then plan a road transfer to the exact address.'),
-      byMode('train',a,b,'Check connections to New Jalpaiguri, then a road transfer to Majitar.'),
+      (() => {
+        const rail = 'New Mal Junction (NMZ)';
+        const via = 'Khurda Road Junction';
+        return {id:'train',label:'Train',caption:'Historic example via Khurda Road. New Mal and New Jalpaiguri are different stations.', legs:[
+          endpoint(a,'rail','railway station',true).leg,
+          leg('Rail to Khurda Road',a.city.rail,via,web('Dharwad to Khurda Road train IRCTC'),'Check trains'),
+          leg('Change trains to New Mal',via,rail,web('Khurda Road to New Mal Junction train IRCTC'),'Check trains'),
+          leg('Road transfer to campus',rail,b.label,mapsDir(rail,b.query),'View directions'),
+        ]};
+      })(),
+      byMode('bus',a,b,'Bus-based journey with multiple changes; there is no verified through bus to campus.'),
       byRoad(a,b),
     ];
   } else if ((a.city?.id === b.city?.id && a.city) || (a.city?.air && a.city.air === b.city?.air)) {
@@ -198,9 +220,20 @@ export function planTrip(origin, destination) {
     ];
   }
 
-  const sources = [...new Map([...(a.city?.sources || []),...(b.city?.sources || [])].map(s=>[s.href,s])).values()];
+  const comparison = estimateTrip(a,b);
+  const mappedRoad = provider?.road;
+  const roadProvider = Boolean(a.coords && b.coords && Number.isFinite(mappedRoad?.minutes) && mappedRoad.minutes > 0 &&
+    Number.isFinite(mappedRoad?.km) && mappedRoad.km > 0);
+  if (roadProvider) {
+    const time = mappedRoad.minutes;
+    comparison.metrics.road = {status:'partial',time:[time,time],timeScope:'door-to-door',cost:null,distance:mappedRoad.km,distanceScope:'mapped-road',
+      note:'Mapped driving time, excluding stops and traffic delays. Fuel, tolls and parking aren’t priced.'};
+  }
+  const sources = [...new Map([...(a.city?.sources || []),...(b.city?.sources || []), ...comparison.sources].map(s=>[s.href,s])).values()];
   return {
-    origin:a.label, destination:b.label, title,note,options:options.filter(Boolean),
+    origin:a.label, destination:b.label, title,note,options:options.filter(Boolean).map(option => ({...option,estimate:comparison.metrics[option.id]})),
+    straightLineKm:comparison.straightLineKm, roadProvider,
+    matchedPlaces: provider?.origin && provider?.destination && a.coords && b.coords ? [provider.origin.label,provider.destination.label] : null,
     sources, verifiedGuide:['bengaluru:manipal','dharwad:smit'].includes(pair),
     directions:mapsDir(a.query,b.query), locations:{origin:a.query,destination:b.query},
   };
