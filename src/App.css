@@ -277,3 +277,8 @@
 }
 
 .sc-provider-note { margin: .65rem .2rem 0; color: #4e6257; font-size: .79rem; line-height: 1.45; }
+
+.sc-no-estimates { padding: clamp(18px, 4vw, 32px); border: 1px solid #dbe1d8; border-radius: 20px; background: #fffefa; }
+.sc-no-estimates h3 { margin: 0 0 .4rem; }
+.sc-no-estimates p { margin: 0 0 .95rem; color: #4e6257; max-width: 50ch; }
+.sc-unsupported > .sc-comparison-grid { margin-top: 1rem; }

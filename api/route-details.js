@@ -17,11 +17,7 @@ export function makeRouteDetailsHandler({env = process.env, fetcher = fetch} = {
     if (typeof body === 'string') {
       try { body = body.length <= 1600 ? JSON.parse(body) : null; } catch { body = null; }
     }
-    const a = clean(body?.origin);
-    const b = clean(body?.destination);
-    if (!a || !b || a.toLowerCase() === b.toLowerCase()) return res.status(400).json({error:'Enter two different places.'});
-
-    const signal = AbortSignal.timeout(4000);
+    const signal = AbortSignal.timeout(body?.action === 'suggest' ? 2500 : 4000);
     async function lookup(path, params) {
       const url = new URL(path, api);
       url.search = new URLSearchParams({...params, apiKey:key}).toString();
@@ -29,6 +25,28 @@ export function makeRouteDetailsHandler({env = process.env, fetcher = fetch} = {
       if (!response.ok) throw new Error('Lookup unavailable.');
       return response.json();
     }
+    if (body?.action === 'suggest') {
+      const query = clean(body.query).replace(/\s+/g,' ');
+      if (query.length < 3 || query.length > 120) return res.status(400).json({places:[]});
+      try {
+        const {results} = await lookup('geocode/autocomplete',{text:query,format:'json',limit:'5',lang:'en'});
+        const places = new Map();
+        for (const item of Array.isArray(results) ? results.slice(0,10) : []) {
+          if (!isPoint(item?.lat,item?.lon)) continue;
+          const label = clean(item.formatted);
+          if (!label || places.has(label.toLowerCase())) continue;
+          const detail = clean([item.city,item.state,item.country].filter(Boolean).join(', ')) || 'Map result';
+          places.set(label.toLowerCase(),{label,detail,lat:item.lat,lon:item.lon});
+          if (places.size === 5) break;
+        }
+        return res.status(200).json({places:[...places.values()]});
+      } catch {
+        return res.status(503).json({places:[]});
+      }
+    }
+    const a = clean(body?.origin);
+    const b = clean(body?.destination);
+    if (!a || !b || a.toLowerCase() === b.toLowerCase()) return res.status(400).json({error:'Enter two different places.'});
     async function resolve(text) {
       const match = pointPattern.exec(text);
       if (match) {
@@ -38,7 +56,10 @@ export function makeRouteDetailsHandler({env = process.env, fetcher = fetch} = {
       const {results} = await lookup('geocode/search',{text,format:'json',limit:'2'});
       const first = results?.[0], second = results?.[1];
       const coarse = ['unknown','district','suburb','postcode','city','county','state','country'];
-      const exactEnough = !coarse.includes(first?.result_type) || first?.result_type === 'city' && !/[\d,]/.test(text);
+      const normalized = input => clean(input).normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+      const cityName = normalized(text.split(',')[0]);
+      const cityMatch = first?.result_type === 'city' && cityName && [first.city,first.name].some(candidate => normalized(candidate) === cityName);
+      const exactEnough = !coarse.includes(first?.result_type) || cityMatch;
       if (!first || !exactEnough || Number(first.rank?.confidence ?? 0) < .9 || !isPoint(first.lat, first.lon)) return null;
       if (second && Number(second.rank?.confidence ?? 0) >= Number(first.rank.confidence) - .03 && isPoint(second.lat,second.lon) &&
           Math.hypot(first.lat-second.lat, first.lon-second.lon) > .025) return null;

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { examples, planTrip, suggestPlaces } from './planner.js';
 import './App.css';
+import './places.css';
 
 const icons = {
   arrow: <path d="M4 12h15m-6-6 6 6-6 6" />,
@@ -64,53 +65,154 @@ function JourneyArt() {
   </div>;
 }
 
-function PlaceField({ id, label, value, onChange, placeholder, icon, invalid }) {
+const placeKey = place => [place.label, place.detail || '', place.lat ?? '', place.lon ?? ''].join('|');
+const placeNameKey = label => label.trim().toLocaleLowerCase();
+const providerPoint = place => place &&
+  Number.isFinite(place.lat) && Math.abs(place.lat) <= 90 &&
+  Number.isFinite(place.lon) && Math.abs(place.lon) <= 180;
+const selectedPoint = (place, text) => providerPoint(place) && place.label === text ? place : null;
+const pointQuery = place => place.lat + ',' + place.lon;
+const PLACE_MIN_CHARS = 3;
+const PLACE_DEBOUNCE_MS = 400;
+
+function getRemotePlaces(payload) {
+  return (Array.isArray(payload?.places) ? payload.places : [])
+    .slice(0, 10)
+    .filter(place => providerPoint(place) && typeof place.label === 'string')
+    .map(({label, detail, lat, lon}) => ({
+      label:label.trim(), detail:typeof detail === 'string' ? detail.trim().slice(0, 150) : '', lat, lon,
+    }))
+    .filter(place => place.label.length > 0 && place.label.length <= 180);
+}
+
+function mergePlaceSuggestions(local, remote) {
+  const exactRemoteNames = new Set(remote.map(place => placeNameKey(place.label)));
+  const unmatchedLocal = local.filter(place => !exactRemoteNames.has(placeNameKey(place.label)));
+  return [...new Map([...unmatchedLocal.slice(0, 2), ...remote, ...unmatchedLocal.slice(2)]
+    .map(place => [placeKey(place), place])).values()].slice(0, 7);
+}
+
+function PlaceField({ id, label, value, onChange, onSelect, selected, placeholder, icon, invalid }) {
   const [focused, setFocused] = useState(false);
-  const [active, setActive] = useState(-1);
-  const suggestions = focused && value.trim().length >= 2
-    ? suggestPlaces(value).filter(place => place.label.toLowerCase() !== value.trim().toLowerCase()).slice(0, 5)
+  const [composing, setComposing] = useState(false);
+  const [activeKey, setActiveKey] = useState(null);
+  const [lookup, setLookup] = useState(null);
+  const query = value.trim();
+  const isSelection = selected?.label === query;
+  const canSearch = focused && !composing && !isSelection;
+  const searchRemote = providerEnabled && canSearch && query.length >= PLACE_MIN_CHARS && !/^[\d+.,\s-]+$/.test(query);
+
+  useEffect(() => {
+    if (!searchRemote) return;
+    const controller = new AbortController();
+    let timeout;
+    setLookup({ query, phase:'loading', places:[] });
+    const debounce = setTimeout(async () => {
+      timeout = setTimeout(() => {
+        setLookup({ query, phase:'error', places:[] });
+        controller.abort();
+      }, 4500);
+      try {
+        const response = await fetch('/api/route-details', {
+          method:'POST',
+          headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({action:'suggest',query}),
+          signal:controller.signal,
+        });
+        if (!response.ok) throw new Error('Place search unavailable');
+        const places = getRemotePlaces(await response.json());
+        if (!controller.signal.aborted) setLookup({ query, phase:'done', places });
+      } catch {
+        if (!controller.signal.aborted) setLookup({ query, phase:'error', places:[] });
+      } finally {
+        clearTimeout(timeout);
+      }
+    }, PLACE_DEBOUNCE_MS);
+    return () => {
+      clearTimeout(debounce);
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [searchRemote, query]);
+
+  const currentLookup = searchRemote && lookup?.query === query ? lookup : null;
+  const loading = searchRemote && (!currentLookup || currentLookup.phase === 'loading');
+  const local = canSearch && query.length >= 2
+    ? suggestPlaces(query).filter(place => placeNameKey(place.label) !== placeNameKey(query))
     : [];
-  const open = suggestions.length > 0;
-  function choose(place) {
-    onChange(place.label);
+  const suggestions = mergePlaceSuggestions(local, currentLookup?.places || []);
+  const active = suggestions.findIndex(place => placeKey(place) === activeKey);
+  const listOpen = suggestions.length > 0;
+  const status = loading ? 'Looking up places…'
+    : currentLookup?.phase === 'error'
+      ? 'Map suggestions unavailable. You can still enter a full address.'
+      : currentLookup?.phase === 'done' && !suggestions.length
+        ? 'No matching places. Try adding a city or postcode.'
+        : '';
+  const panelOpen = listOpen || Boolean(status);
+
+  function close() {
     setFocused(false);
-    setActive(-1);
+    setActiveKey(null);
+    setLookup(null);
+  }
+  function choose(place) {
+    onSelect(place);
+    close();
   }
   function keyDown(event) {
-    if (event.key === 'Escape' && open) { event.stopPropagation(); setFocused(false); setActive(-1); }
-    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !open) {
-      setFocused(true);
-      return;
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === 'Escape' && panelOpen) {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
     }
-    if (open && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      if (!listOpen) {
+        setFocused(true);
+        return;
+      }
       event.preventDefault();
       const direction = event.key === 'ArrowDown' ? 1 : -1;
-      setActive(index => index < 0 ? (direction > 0 ? 0 : suggestions.length - 1) : (index + direction + suggestions.length) % suggestions.length);
+      const index = active < 0 ? (direction > 0 ? 0 : suggestions.length - 1)
+        : (active + direction + suggestions.length) % suggestions.length;
+      setActiveKey(placeKey(suggestions[index]));
+      document.getElementById(id + '-option-' + index)?.scrollIntoView({block:'nearest'});
     }
-    if (event.key === 'Enter' && open && suggestions[active]) {
+    if (event.key === 'Enter' && listOpen && active >= 0) {
       event.preventDefault();
       choose(suggestions[active]);
     }
   }
-  return <div className="sc-place" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) { setFocused(false); setActive(-1); } }}>
+
+  return <div className="sc-place" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) close(); }}>
     <span className={'sc-field-icon sc-field-' + icon}><Icon name={icon} size={20}/></span>
     <div className="sc-field-body">
       <label htmlFor={id}>{label}</label>
-      <input id={id} name={id} role="combobox" aria-expanded={open} aria-autocomplete="list"
-        aria-controls={open ? id + '-places' : undefined}
-        aria-activedescendant={open && suggestions[active] ? id + '-option-' + active : undefined}
+      <input id={id} name={id} role="combobox" aria-expanded={listOpen} aria-autocomplete="list"
+        aria-controls={listOpen ? id + '-places' : undefined}
+        aria-activedescendant={listOpen && active >= 0 ? id + '-option-' + active : undefined}
+        aria-describedby={providerEnabled ? 'sc-place-search-disclosure' : undefined}
         aria-invalid={invalid || undefined} value={value}
-        placeholder={placeholder} autoComplete="off" maxLength={160} spellCheck={false}
+        placeholder={placeholder} autoComplete="off" maxLength={180} spellCheck={false}
         onFocus={() => setFocused(true)}
-        onChange={event => { onChange(event.target.value); setActive(-1); setFocused(true); }}
+        onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)}
+        onChange={event => { onChange(event.target.value); setActiveKey(null); setFocused(true); }}
         onKeyDown={keyDown}/>
     </div>
-    {open && <ul id={id + '-places'} role="listbox" aria-label={label + ' suggestions'} className="sc-places">
-      {suggestions.map((place, index) => <li key={place.label} role="option" id={id + '-option-' + index} aria-selected={active === index}
-        onMouseDown={event => event.preventDefault()} onClick={() => choose(place)} className={active === index ? 'is-active' : ''}>
-        <Icon name="pin" size={17}/><span><strong>{place.label}</strong>{place.detail && <small>{place.detail}</small>}</span>
-      </li>)}
-    </ul>}
+    <span className="sc-place-sr" role="status" aria-live="polite" aria-atomic="true">
+      {status || (listOpen ? suggestions.length + ' place suggestions available.' : '')}
+    </span>
+    {panelOpen && <div className="sc-place-panel">
+      {listOpen && <ul id={id + '-places'} role="listbox" aria-label={label + ' suggestions'} className="sc-places">
+        {suggestions.map((place, index) => <li key={placeKey(place)} role="option" id={id + '-option-' + index} aria-selected={active === index}
+          onMouseDown={event => event.preventDefault()} onClick={() => choose(place)} className={active === index ? 'is-active' : ''}>
+          <Icon name="pin" size={17}/><span><strong>{place.label}</strong>{place.detail && <small>{place.detail}</small>}</span>
+        </li>)}
+      </ul>}
+      {status && <p className="sc-place-status" aria-hidden="true">{status}</p>}
+      {currentLookup?.places.length > 0 && <p className="sc-place-credit">Map results by <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">Geoapify</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a></p>}
+    </div>}
   </div>;
 }
 
@@ -236,6 +338,8 @@ function ComparisonCard({ option }) {
 }
 
 function TripResults({ trip, headingRef, onEdit, refining }) {
+  const available = trip.options.filter(option => option.estimate?.time || option.estimate?.cost);
+  const unavailable = trip.options.filter(option => !option.estimate?.time && !option.estimate?.cost);
   return <section className="sc-results sc-shell" aria-labelledby="sc-results-title" id="trip-plan">
     <div className="sc-result-heading">
       <div>
@@ -248,9 +352,19 @@ function TripResults({ trip, headingRef, onEdit, refining }) {
     <div className="sc-comparison-intro"><Icon name="info" size={18}/><span>Compare the estimates together. Some times cover only one leg. None are live fares or confirmed schedules.</span></div>
     {refining && <p className="sc-trip-context" role="status">Checking the road route for your exact locations…</p>}
     {trip.straightLineKm !== null && trip.straightLineKm !== undefined && <p className="sc-trip-context">About {trip.straightLineKm.toLocaleString('en-IN')} km in a straight line. The actual route can be longer.</p>}
-    <div className="sc-comparison-grid">
-      {trip.options.map(option => <ComparisonCard key={option.id} option={option}/>)}
-    </div>
+    {available.length > 0 ? <div className="sc-comparison-grid">
+      {available.map(option => <ComparisonCard key={option.id} option={option}/>)}
+    </div> : !refining && <div className="sc-no-estimates">
+      <h3>No figures for this route yet</h3>
+      <p>Try adding the city to each address. SkyClub can compare journeys where it has route data, but doesn’t guess times or prices.</p>
+      <button type="button" className="sc-quiet-button" onClick={onEdit}>Edit places</button>
+    </div>}
+    {unavailable.length > 0 && !refining && <details className="sc-sources sc-unsupported">
+      <summary>Options without estimates ({unavailable.length})</summary>
+      <div className="sc-comparison-grid">
+        {unavailable.map(option => <ComparisonCard key={option.id} option={option}/>)}
+      </div>
+    </details>}
     {trip.note && <p className="sc-trip-context"><Icon name="info" size={17}/><span>{trip.note}</span></p>}
     {trip.matchedPlaces && <p className="sc-trip-context">Matched places: {trip.matchedPlaces.join(' → ')}</p>}
     {(trip.roadProvider || trip.matchedPlaces) && <p className="sc-trust">Address and road data: <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">Geoapify</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a></p>}
@@ -274,6 +388,7 @@ export default function App() {
   const destinationId = 'sc-destination-' + uid;
   const [origin, setOrigin] = useState('');
   const [destination, setDestination] = useState('');
+  const [pins, setPins] = useState({ origin:null, destination:null });
   const [error, setError] = useState(null);
   const [trip, setTrip] = useState(null);
   const headingRef = useRef(null);
@@ -288,7 +403,7 @@ export default function App() {
     document.getElementById(id)?.focus();
   }
 
-  function buildTrip(from, to) {
+  function buildTrip(from, to, selected = pins) {
     const a = from.trim();
     const b = to.trim();
     if (!a || !b) {
@@ -301,6 +416,8 @@ export default function App() {
       focusPlace(destinationId);
       return;
     }
+    const originPin = selectedPoint(selected.origin, a);
+    const destinationPin = selectedPoint(selected.destination, b);
     requestRef.current?.abort();
     setRefining(false);
     try {
@@ -315,14 +432,22 @@ export default function App() {
         fetch('/api/route-details', {
           method: 'POST',
           headers: {'Content-Type':'application/json'},
-          body: JSON.stringify(next.locations),
+          body: JSON.stringify({
+            origin:originPin ? pointQuery(originPin) : next.locations.origin,
+            destination:destinationPin ? pointQuery(destinationPin) : next.locations.destination,
+          }),
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5500)]),
         }).then(response => response.ok ? response.json() : null)
           .then(result => {
             if (!result || controller.signal.aborted || !result.road && (!result.origin || !result.destination)) return;
             setTrip(previous => {
               if (previous !== next) return previous;
-              try { return planTrip(a,b,result); } catch { return previous; }
+              const mapped = {
+                ...result,
+                origin:originPin || result.origin,
+                destination:destinationPin || result.destination,
+              };
+              try { return planTrip(a,b,mapped); } catch { return previous; }
             });
           }).catch(() => {}).finally(() => {
             if (requestRef.current === controller) setRefining(false);
@@ -337,7 +462,8 @@ export default function App() {
   function onExample(example) {
     setOrigin(example.origin);
     setDestination(example.destination);
-    buildTrip(example.origin, example.destination);
+    setPins({ origin:null, destination:null });
+    buildTrip(example.origin, example.destination, {});
   }
 
   return <div id="top" className="sc-site">
@@ -360,15 +486,17 @@ export default function App() {
           <form id="plan" className="sc-plan-form" onSubmit={event => { event.preventDefault(); buildTrip(origin, destination); }} noValidate>
             <div className="sc-fields">
               <PlaceField id={originId} label="Starting from" value={origin} placeholder="City, building or address" icon="dot"
-                invalid={error?.field === 'origin'} onChange={value => { setOrigin(value); setError(null); }}/>
+                invalid={error?.field === 'origin'} selected={pins.origin} onChange={value => { setOrigin(value); setPins(previous => ({...previous, origin:null})); setError(null); }}
+                onSelect={place => { setOrigin(place.label); setPins(previous => ({...previous, origin:place})); setError(null); }}/>
               <PlaceField id={destinationId} label="Going to" value={destination} placeholder="City, building or address" icon="pin"
-                invalid={error?.field === 'destination'} onChange={value => { setDestination(value); setError(null); }}/>
+                invalid={error?.field === 'destination'} selected={pins.destination} onChange={value => { setDestination(value); setPins(previous => ({...previous, destination:null})); setError(null); }}
+                onSelect={place => { setDestination(place.label); setPins(previous => ({...previous, destination:place})); setError(null); }}/>
               <button type="button" className="sc-swap" aria-label="Swap starting point and destination" title="Swap places"
-                onClick={() => { setOrigin(destination); setDestination(origin); setError(null); }}><Icon name="swap" size={18}/></button>
+                onClick={() => { setOrigin(destination); setDestination(origin); setPins(previous => ({origin:previous.destination, destination:previous.origin})); setError(null); }}><Icon name="swap" size={18}/></button>
             </div>
             {error && <p className="sc-error" role="alert">{error.text}</p>}
             <button className="sc-submit" type="submit">Plan my trip <Icon name="arrow" size={21}/></button>
-            {providerEnabled && <p className="sc-provider-note">Planning sends these places to Geoapify to calculate road directions.</p>}
+            {providerEnabled && <p className="sc-provider-note" id="sc-place-search-disclosure">SkyClub sends what you type to <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">Geoapify</a> for place suggestions and uses your trip locations to estimate road travel.</p>}
           </form>
           {examples.length > 0 && <div className="sc-examples">
             <span>Try an example</span>

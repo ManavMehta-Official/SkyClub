@@ -3,6 +3,7 @@ import { estimateTrip } from './estimates.js';
 const date = '2026-12-24';
 const source = (label, href) => ({ label, href, checked: date });
 const MAHE = source('MAHE travel directions', 'https://conference.manipal.edu/ETAP2026/HowToReach');
+const BBMP = source('BBMP: Bengaluru locality references', 'https://site.bbmp.gov.in/zonalclassification.html');
 const SMU = source('Sikkim Manipal University', 'https://www.smu.edu.in/icc.php');
 const SIKKIM = source('Government of Sikkim travel guide', 'https://www.ipr.sikkim.gov.in/Home/ReachSikkim');
 const DHARWAD = source('Incredible India: Dharwad', 'https://www.incredibleindia.gov.in/en/karnataka/dharwad');
@@ -34,6 +35,17 @@ const clean = value => typeof value === 'string' ? value.trim().slice(0, 180).re
 const normalized = value => clean(value).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const citiesById = Object.fromEntries(cities.map(city => [city.id, city]));
 const exact = query => cities.find(city => city.names.includes(normalized(query)));
+const localityLabels = [
+  ['Mahadevapura', 'mahadevpura'], ['Whitefield'], ['Marathahalli', 'marathalli', 'marath halli'],
+  ['Hoodi'], ['Bellandur', 'bellanduru'], ['KR Puram', 'k r puram', 'kr pura', 'krishnarajapura'],
+  ['Kadugodi'], ['Varthur', 'varthuru'], ['AECS Layout'], ['Doddanekkundi', 'dodda nekkundi'],
+  ['Basavanapura'], ['Horamavu'], ['Ramamurthy Nagar', 'ramamurthy nagara'],
+];
+const localities = localityLabels.map(([label, ...aliases]) => ({
+  label, detail:'Bengaluru, Karnataka, India', cityId:'bengaluru',
+  names:[label,...aliases].map(normalized), source:BBMP,
+}));
+const localityFor = query => localities.find(locality => locality.names.includes(normalized(query)));
 const inAddress = query => {
   const words = ' ' + normalized(query) + ' ';
   return cities
@@ -53,7 +65,7 @@ export function parseCoordinates(query) {
 export function suggestPlaces(query) {
   const text = normalized(query);
   if (!text) return [];
-  return cities
+  return [...cities,...localities]
     .map(city => {
       const words = [city.label, ...city.names].map(normalized);
       const score = words.some(w => w === text) ? 3 : words.some(w => w.startsWith(text)) ? 2 : words.some(w => w.includes(text)) ? 1 : 0;
@@ -69,11 +81,18 @@ function resolve(value) {
   const raw = clean(value);
   const precise = parseCoordinates(raw);
   const city = exact(raw);
-  const regional = city || (!precise && inAddress(raw)) || null;
-  const exactCity = city && raw.split(',').length === 1 && normalized(raw) === normalized(city.label);
-  const named = exactCity ? city.label : raw;
-  return { label:named, query:precise || (exactCity && city.detail ? named + ', ' + city.detail : raw),
-    coords:precise, city:regional, market:regional?.market || named };
+  // Only expand a bare locality or one explicitly qualified with Bengaluru.
+  // E.g. 'Mahadevapura, Mysuru' should never inherit a Bengaluru itinerary.
+  const parts = raw.split(',').map(part => part.trim());
+  const bareLocality = localityFor(raw);
+  const explicitlyBengaluru = /(?:^| )(?:bangalore|bengaluru)(?: |$)/.test(normalized(raw));
+  const locality = bareLocality || (explicitlyBengaluru && localityFor(parts[0]));
+  const regional = city || (!precise && inAddress(raw)) || (locality && citiesById[locality.cityId]) || null;
+  const exactCity = city && parts.length === 1 && normalized(raw) === normalized(city.label);
+  const named = bareLocality ? bareLocality.label + ', Bengaluru' : exactCity ? city.label : raw;
+  const query = precise || (bareLocality ? bareLocality.label + ', ' + bareLocality.detail
+    : exactCity && city.detail ? named + ', ' + city.detail : raw);
+  return { label:named, query, coords:precise, city:regional, market:regional?.market || named, locality:locality || null };
 }
 
 function link(base, params) {
@@ -229,7 +248,8 @@ export function planTrip(origin, destination, provider = null) {
     comparison.metrics.road = {status:'partial',time:[time,time],timeScope:'door-to-door',cost:null,distance:mappedRoad.km,distanceScope:'mapped-road',
       note:'Mapped driving time, excluding stops and traffic delays. Fuel, tolls and parking aren’t priced.'};
   }
-  const sources = [...new Map([...(a.city?.sources || []),...(b.city?.sources || []), ...comparison.sources].map(s=>[s.href,s])).values()];
+  const sources = [...new Map([...(a.city?.sources || []),...(b.city?.sources || []), ...comparison.sources,
+    ...[a.locality?.source,b.locality?.source].filter(Boolean)].map(s=>[s.href,s])).values()];
   return {
     origin:a.label, destination:b.label, title,note,options:options.filter(Boolean).map(option => ({...option,estimate:comparison.metrics[option.id]})),
     straightLineKm:comparison.straightLineKm, roadProvider,

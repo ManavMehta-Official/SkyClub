@@ -1,0 +1,10 @@
+@layer skyclub {
+  .sc-place-panel { position:absolute; z-index:4; top:calc(100% - 2px); inset-inline:0; overflow:hidden; color:var(--sc-ink); background:var(--sc-white); border:1px solid var(--sc-line); border-radius:14px; box-shadow:0 10px 30px #23372e27; }
+  .sc-place-panel .sc-places { position:static; border:0; border-radius:0; box-shadow:none; max-height:min(330px,42vh); overflow-y:auto; overscroll-behavior:contain; }
+  .sc-place-panel .sc-places li { min-height:43px; }
+  .sc-place-status, .sc-place-credit { margin:0; padding:8px 12px; font-size:12px; color:var(--sc-muted); line-height:1.45; }
+  .sc-places + .sc-place-status, .sc-place-credit { border-top:1px solid var(--sc-line); }
+  .sc-place-credit { font-size:10px; }
+  .sc-place-credit a, .sc-provider-note a { text-decoration:underline; text-underline-offset:2px; }
+  .sc-place-sr { position:absolute; width:1px; height:1px; margin:-1px; clip:rect(0,0,0,0); clip-path:inset(50%); overflow:hidden; white-space:nowrap; }
+}

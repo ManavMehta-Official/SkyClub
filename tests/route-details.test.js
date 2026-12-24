@@ -30,3 +30,37 @@ test('ambiguous geocodes do not produce a driving time',async()=>{
   const r=mockedRes();await h({method:'POST',body:{origin:'College of Engineering',destination:'13.2,77.7'}},r);
   assert.equal(r.code,200);assert.equal(r.body.road,null);assert.equal(r.body.origin,null);assert.deepEqual(calls,['/v1/geocode/search']);
 });
+
+test('place search returns bounded exact coordinates, without exposing provider keys',async()=>{
+  const calls=[];
+  const h=makeRouteDetailsHandler({env,fetcher:async(url)=>{
+    calls.push(url);
+    return response({results:[
+      {lat:13.05,lon:77.68,formatted:'An example building, Bengaluru',city:'Bengaluru',state:'Karnataka',country:'India'},
+      {lat:13.05,lon:77.68,formatted:'An example building, Bengaluru'},
+      {lat:700,lon:77.68,formatted:'Not a real location'},
+    ]});
+  }});
+  const r=mockedRes();await h({method:'POST',body:{action:'suggest',query:'An example building'}},r);
+  assert.equal(r.code,200);
+  assert.equal(r.body.places.length,1);
+  assert.equal(r.body.places[0].lat,13.05);
+  assert.equal(r.body.places[0].lon,77.68);
+  assert.equal(calls[0].pathname,'/v1/geocode/autocomplete');
+  assert.equal(calls[0].searchParams.get('text'),'An example building');
+  assert(!JSON.stringify(r.body).includes(env.GEOAPIFY_API_KEY));
+  const short=mockedRes();await h({method:'POST',body:{action:'suggest',query:'A'}},short);
+  assert.equal(short.code,400);
+  assert.equal(calls.length,1);
+});
+
+test('qualified city queries resolve without taking an unrecognized building as a city',async()=>{
+  const h=makeRouteDetailsHandler({env,fetcher:async(url)=>{
+    if(url.pathname.endsWith('routing')) return response({features:[{properties:{distance:65000,time:4800}}]});
+    return response({results:[{lat:13,lon:77,result_type:'city',city:'Bengaluru',formatted:'Bengaluru, India',rank:{confidence:.99}}]});
+  }});
+  const city=mockedRes();await h({method:'POST',body:{origin:'Bengaluru, Karnataka, India',destination:'13.2,77.7'}},city);
+  assert.equal(city.body.road.minutes,80);
+  const building=mockedRes();await h({method:'POST',body:{origin:'An unknown house, Bengaluru',destination:'13.2,77.7'}},building);
+  assert.equal(building.body.origin,null);
+});

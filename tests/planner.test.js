@@ -88,3 +88,16 @@ test('all mode results include estimates and optional mapped road overrides only
   assert.equal(result.roadProvider,true);
   assert.deepEqual(result.options.find(x=>x.id==='bus').estimate,original.options.find(x=>x.id==='bus').estimate);
 });
+
+test('Mahadevapura activates Bengaluru–Manipal comparisons without losing the actual pickup',()=>{
+  for(const place of ['mahadevapura','Mahadevapura, Bengaluru','Whitefield','Marathahalli']){
+    const trip=planTrip(place,'Manipal Institute of Technology');
+    assert.equal(trip.verifiedGuide,true);
+    assert.equal(trip.options.length,4);
+    assert.ok(trip.options.every(option=>option.estimate.time?.length===2));
+    assert.match(new URL(trip.directions).searchParams.get('origin'),/bengaluru/i);
+  }
+  assert.notEqual(planTrip('Mahadevapura, Mysuru','Manipal').verifiedGuide,true);
+  assert.equal(suggestPlaces('mahadeva')[0].label,'Mahadevapura');
+  assert.equal(suggestPlaces('mahadeva')[0].detail,'Bengaluru, Karnataka, India');
+});
