@@ -15,9 +15,9 @@ export function makeRouteDetailsHandler({env = process.env, fetcher = fetch} = {
     if (!key) return res.status(503).json({error:'Address lookup is not configured.'});
     let body = req.body;
     if (typeof body === 'string') {
-      try { body = body.length <= 1600 ? JSON.parse(body) : null; } catch { body = null; }
+      try { body = body.length <= 5000 ? JSON.parse(body) : null; } catch { body = null; }
     }
-    const signal = AbortSignal.timeout(body?.action === 'suggest' ? 2500 : 4000);
+    const signal = AbortSignal.timeout(body?.action === 'suggest' ? 2500 : 4800);
     async function lookup(path, params) {
       const url = new URL(path, api);
       url.search = new URLSearchParams({...params, apiKey:key}).toString();
@@ -36,7 +36,7 @@ export function makeRouteDetailsHandler({env = process.env, fetcher = fetch} = {
           const label = clean(item.formatted);
           if (!label || places.has(label.toLowerCase())) continue;
           const detail = clean([item.city,item.state,item.country].filter(Boolean).join(', ')) || 'Map result';
-          places.set(label.toLowerCase(),{label,detail,lat:item.lat,lon:item.lon});
+          places.set(label.toLowerCase(),{label,detail,lat:item.lat,lon:item.lon,countryCode:clean(item.country_code),region:clean(item.state)});
           if (places.size === 5) break;
         }
         return res.status(200).json({places:[...places.values()]});
@@ -63,22 +63,50 @@ export function makeRouteDetailsHandler({env = process.env, fetcher = fetch} = {
       if (!first || !exactEnough || Number(first.rank?.confidence ?? 0) < .9 || !isPoint(first.lat, first.lon)) return null;
       if (second && Number(second.rank?.confidence ?? 0) >= Number(first.rank.confidence) - .03 && isPoint(second.lat,second.lon) &&
           Math.hypot(first.lat-second.lat, first.lon-second.lon) > .025) return null;
-      return {lat:first.lat,lon:first.lon,label:clean(first.formatted) || text};
+      return {lat:first.lat,lon:first.lon,label:clean(first.formatted) || text,countryCode:clean(first.country_code),region:clean(first.state)};
+    }
+    async function drive(from,to) {
+      if (!from || !to) return null;
+      if (Math.hypot(from.lat-to.lat,from.lon-to.lon) <= .0001) return {km:0,minutes:0};
+      const data = await lookup('routing',{
+        waypoints: `${from.lat},${from.lon}|${to.lat},${to.lon}`, mode:'drive',units:'metric',
+      });
+      const result = data.features?.[0]?.properties;
+      if (!Number.isFinite(result?.distance) || result.distance <= 0 || !Number.isFinite(result.time) || result.time <= 0) return null;
+      return {km:Math.round(result.distance/100)/10, minutes:Math.max(1,Math.round(result.time/60))};
     }
     try {
-      const [origin,destination] = await Promise.all([resolve(a),resolve(b)]);
-      if (!origin || !destination) return res.status(200).json({origin,destination,road:null});
-      let road = null;
-      if (Math.hypot(origin.lat-destination.lat,origin.lon-destination.lon) > .0001) {
-        try {
-          const data = await lookup('routing',{waypoints:`${origin.lat},${origin.lon}|${destination.lat},${destination.lon}`,mode:'drive',units:'metric'});
-          const result = data.features?.[0]?.properties;
-          if (Number.isFinite(result?.distance) && result.distance > 0 && Number.isFinite(result.time) && result.time > 0) {
-            road = {km:Math.round(result.distance/100)/10, minutes:Math.max(1,Math.round(result.time/60))};
-          }
-        } catch { /* Keep geocoded points when driving data isn't available. */ }
+      const primary = [resolve(a).catch(()=>null), resolve(b).catch(()=>null)];
+      const requested = Array.isArray(body?.transfers) ? body.transfers.slice(0,6) : [];
+      const byLeg = new Map();
+      for (const item of requested) {
+        const {side} = item || {};
+        const hub = clean(item?.hub);
+        const from = clean(item?.from);
+        const to = clean(item?.to);
+        if (!['start','end'].includes(side) || !hub || !from || !to || hub !== (side==='start' ? to : from)) continue;
+        const legKey = side+'|'+hub;
+        if (!byLeg.has(legKey)) byLeg.set(legKey,{side,hub,from,to});
       }
-      return res.status(200).json({origin,destination,road});
+      const hubs = new Map();
+      for (const {hub} of byLeg.values()) {
+        if (!hubs.has(hub)) hubs.set(hub,resolve(hub.replace(/\s*\([A-Z]{2,4}\)$/, '')).catch(()=>null));
+      }
+      // Exact door-to-door and transfer routes run independently. A bad hub
+      // match or timeout cannot erase an otherwise usable road comparison.
+      const [origin,destination] = await Promise.all(primary);
+      const roadPromise = drive(origin,destination).catch(()=>null);
+      const transfersPromise = Promise.all([...byLeg.values()].map(async ({side,hub,from,to})=>{
+        try {
+          const point = await hubs.get(hub);
+          const route = side === 'start' ? await drive(origin,point) : await drive(point,destination);
+          if (!route || route.km > 350) return null;
+          return {from,to,...route};
+        } catch { return null; }
+      }));
+      const [road,transfers] = await Promise.all([roadPromise,transfersPromise]);
+      const validRoad = road?.km > 0 && road?.minutes > 0 ? road : null;
+      return res.status(200).json({origin,destination,road:validRoad,transfers:transfers.filter(Boolean)});
     } catch {
       return res.status(503).json({error:'Address lookup temporarily unavailable.'});
     }

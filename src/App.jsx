@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { examples, planTrip, suggestPlaces } from './planner.js';
 import './App.css';
 import './places.css';
+import './door-cost.css';
 
 const icons = {
   arrow: <path d="M4 12h15m-6-6 6 6-6 6" />,
@@ -79,8 +80,10 @@ function getRemotePlaces(payload) {
   return (Array.isArray(payload?.places) ? payload.places : [])
     .slice(0, 10)
     .filter(place => providerPoint(place) && typeof place.label === 'string')
-    .map(({label, detail, lat, lon}) => ({
+    .map(({label, detail, lat, lon, countryCode, region}) => ({
       label:label.trim(), detail:typeof detail === 'string' ? detail.trim().slice(0, 150) : '', lat, lon,
+      ...(typeof countryCode === 'string' ? {countryCode:countryCode.slice(0,2)} : {}),
+      ...(typeof region === 'string' ? {region:region.slice(0,90)} : {}),
     }))
     .filter(place => place.label.length > 0 && place.label.length <= 180);
 }
@@ -287,10 +290,58 @@ function formatRange(values, format) {
   return low === high ? format(low) : format(low) + ' – ' + format(high);
 }
 
+
+function costParts(estimate) {
+  const breakdown = (Array.isArray(estimate?.costBreakdown) ? estimate.costBreakdown : [])
+    .filter(leg => typeof leg?.label === 'string' && leg.label.trim())
+    .map(leg => ({ ...leg, formatted:formatRange(leg.range, roundedINR.format) }));
+  const missing = breakdown.filter(leg => !leg.formatted);
+  const scoped = estimate?.costScope === 'door-to-door';
+  const scopeCost = formatRange(estimate?.cost, roundedINR.format);
+  return {
+    breakdown,
+    missing,
+    total:scoped && !missing.length ? scopeCost : null,
+    subtotal:formatRange(estimate?.knownCost, roundedINR.format) || (!scoped ? scopeCost : null),
+    legacySubtotalLabel:estimate?.costScope === 'fuel-only' ? 'Fuel only'
+      : estimate?.costScope === 'ticket-reference' ? 'Ticket only'
+      : estimate?.costScope === 'regional-reference' ? 'Regional reference only'
+      : 'Known subtotal',
+  };
+}
+
+function CostBreakdown({ costs }) {
+  if (!costs.breakdown.length && !costs.subtotal) return null;
+  return <div className="sc-cost-breakdown">
+    {costs.breakdown.length > 0 && <>
+      <p className="sc-cost-breakdown-title">Cost breakdown</p>
+      <dl className="sc-cost-parts">
+        {costs.breakdown.map((leg, index) => <div className="sc-cost-part" key={leg.label + '|' + index}>
+          <dt>
+            <span className="sc-cost-part-label">{leg.label}</span>
+            {leg.basis && <span className="sc-cost-basis">{leg.basis}</span>}
+          </dt>
+          <dd>
+            <span className={leg.formatted ? 'sc-cost-value' : 'sc-cost-missing'}>{leg.formatted || 'Not estimated'}</span>
+            {leg.formatted && (leg.unit === 'person' || leg.unit === 'vehicle') && <span className="sc-cost-unit">per {leg.unit}</span>}
+          </dd>
+        </div>)}
+      </dl>
+    </>}
+    {!costs.total && costs.subtotal && <p className="sc-known-cost">
+      <span>{costs.legacySubtotalLabel}</span><strong>{costs.subtotal}</strong>
+    </p>}
+    {!costs.total && costs.missing.length > 0 &&
+      <p className="sc-incomplete-cost">Still missing for a total: {costs.missing.map(leg => leg.label).join(', ')}.</p>}
+    {!costs.total && costs.subtotal && costs.missing.length === 0 &&
+      <p className="sc-incomplete-cost">This is only part of the trip, not a door-to-door total.</p>}
+  </div>;
+}
+
 function ComparisonCard({ option }) {
   const time = formatRange(option.estimate?.time, formatMinutes);
-  const cost = formatRange(option.estimate?.cost, roundedINR.format);
-  const status = time && cost ? (option.estimate?.status || 'estimate') : time || cost ? 'partial' : 'unavailable';
+  const costs = costParts(option.estimate);
+  const status = time && costs.total ? (option.estimate?.status || 'estimate') : time || costs.total || costs.subtotal ? 'partial' : 'unavailable';
   const [statusLabel, statusClass] = estimatedStatuses[status] || estimatedStatuses.unavailable;
   const scope = option.estimate?.timeScope;
   const timeLabel = scope === 'door-to-door' ? 'Estimated door-to-door time'
@@ -298,11 +349,6 @@ function ComparisonCard({ option }) {
     : scope === 'main-leg' ? 'Estimated main-leg time'
     : scope === 'regional-reference' ? 'Regional reference time'
     : 'Estimated travel time';
-  const costScope = option.estimate?.costScope;
-  const costLabel = costScope === 'fuel-only' ? 'Fuel only · per vehicle'
-    : costScope === 'ticket-reference' ? 'Ticket only · per person'
-    : costScope === 'regional-reference' ? 'Regional budget · per person'
-    : option.estimate?.costUnit === 'vehicle' ? 'Estimated cost per vehicle' : 'Estimated cost per person';
   const headingId = useId();
   return <article className="sc-comparison" aria-labelledby={headingId}>
     <div className="sc-comparison-main">
@@ -317,12 +363,15 @@ function ComparisonCard({ option }) {
           <dd className={time ? '' : 'sc-metric-empty'}>{time || 'Not available'}</dd>
         </div>
         <div>
-          <dt>{costLabel}</dt>
-          <dd className={cost ? '' : 'sc-metric-empty'}>{cost || 'Not available'}</dd>
+          <dt>Total for 1 traveller</dt>
+          <dd className={costs.total ? '' : 'sc-metric-empty'}>{costs.total || (costs.subtotal || costs.missing.length ? 'Not fully priced' : 'Not available')}</dd>
         </div>
       </dl>
+      <CostBreakdown costs={costs}/>
+      {option.estimate?.costAlternative && <p className="sc-estimate-note">{option.estimate.costAlternative.label}: <strong>{formatRange(option.estimate.costAlternative.range,roundedINR.format)}</strong> per vehicle, excluding tolls and parking.</p>}
+      {costs.total && option.estimate?.costNote && <p className="sc-estimate-note">{option.estimate.costNote}</p>}
       {option.caption && <p className="sc-comparison-caption">{option.caption}</p>}
-      <p className="sc-estimate-note">{option.estimate?.note || (!time && !cost ? 'SkyClub doesn’t have time or cost estimates for this option yet.' : 'For planning only. Prices and travel times can vary.')}</p>
+      <p className="sc-estimate-note">{option.estimate?.note || (!time && !costs.total && !costs.subtotal ? 'SkyClub doesn’t have time or cost estimates for this option yet.' : 'For planning only. Prices and travel times can vary.')}</p>
     </div>
     {option.legs?.length > 0 && <details className="sc-verify">
       <summary>Trip legs and verification links <span className="sc-disclosure"><Icon name="chevron" size={17}/></span></summary>
@@ -338,8 +387,13 @@ function ComparisonCard({ option }) {
 }
 
 function TripResults({ trip, headingRef, onEdit, refining }) {
-  const available = trip.options.filter(option => option.estimate?.time || option.estimate?.cost);
-  const unavailable = trip.options.filter(option => !option.estimate?.time && !option.estimate?.cost);
+  const hasFigures = trip.options.some(option => {
+    const costs = costParts(option.estimate);
+    return option.estimate?.time || costs.total || costs.subtotal || costs.breakdown.some(leg => leg.formatted);
+  });
+  const cards = <div className="sc-comparison-grid sc-door-cost-grid">
+    {trip.options.map(option => <ComparisonCard key={option.id} option={option}/>)}
+  </div>;
   return <section className="sc-results sc-shell" aria-labelledby="sc-results-title" id="trip-plan">
     <div className="sc-result-heading">
       <div>
@@ -349,25 +403,21 @@ function TripResults({ trip, headingRef, onEdit, refining }) {
       </div>
       <button type="button" className="sc-quiet-button" onClick={onEdit}>Edit trip</button>
     </div>
-    <div className="sc-comparison-intro"><Icon name="info" size={18}/><span>Compare the estimates together. Some times cover only one leg. None are live fares or confirmed schedules.</span></div>
-    {refining && <p className="sc-trip-context" role="status">Checking the road route for your exact locations…</p>}
+    <div className="sc-comparison-intro"><Icon name="info" size={18}/><span>See the first ride, main journey and last ride where priced. Totals are for one traveller and aren’t live quotes. Some times cover only one leg.</span></div>
+    {refining && <p className="sc-trip-context" role="status">Checking road and transfer distances for your exact locations…</p>}
     {trip.straightLineKm !== null && trip.straightLineKm !== undefined && <p className="sc-trip-context">About {trip.straightLineKm.toLocaleString('en-IN')} km in a straight line. The actual route can be longer.</p>}
-    {available.length > 0 ? <div className="sc-comparison-grid">
-      {available.map(option => <ComparisonCard key={option.id} option={option}/>)}
-    </div> : !refining && <div className="sc-no-estimates">
+    {!hasFigures && !refining && <div className="sc-no-estimates">
       <h3>No figures for this route yet</h3>
       <p>Try adding the city to each address. SkyClub can compare journeys where it has route data, but doesn’t guess times or prices.</p>
       <button type="button" className="sc-quiet-button" onClick={onEdit}>Edit places</button>
     </div>}
-    {unavailable.length > 0 && !refining && <details className="sc-sources sc-unsupported">
-      <summary>Options without estimates ({unavailable.length})</summary>
-      <div className="sc-comparison-grid">
-        {unavailable.map(option => <ComparisonCard key={option.id} option={option}/>)}
-      </div>
+    {hasFigures ? cards : !refining && <details className="sc-sources sc-unsupported">
+      <summary>Options without estimates ({trip.options.length})</summary>
+      {cards}
     </details>}
     {trip.note && <p className="sc-trip-context"><Icon name="info" size={17}/><span>{trip.note}</span></p>}
     {trip.matchedPlaces && <p className="sc-trip-context">Matched places: {trip.matchedPlaces.join(' → ')}</p>}
-    {(trip.roadProvider || trip.matchedPlaces) && <p className="sc-trust">Address and road data: <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">Geoapify</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a></p>}
+    {(trip.roadProvider || trip.transferProvider || trip.matchedPlaces) && <p className="sc-trust">Address and road data: <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">Geoapify</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a></p>}
     <CostCalculator/>
     {trip.sources?.length > 0 && <details className="sc-sources"><summary>Where these route details come from</summary>
       <ul>{trip.sources.map(source => <li key={source.href}><a href={source.href} target="_blank" rel="noopener noreferrer">{source.label}</a> <span> · Checked {source.checked}</span></li>)}</ul>
@@ -435,11 +485,12 @@ export default function App() {
           body: JSON.stringify({
             origin:originPin ? pointQuery(originPin) : next.locations.origin,
             destination:destinationPin ? pointQuery(destinationPin) : next.locations.destination,
+            transfers:next.transferRequests?.length ? next.transferRequests : undefined,
           }),
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5500)]),
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6500)]),
         }).then(response => response.ok ? response.json() : null)
           .then(result => {
-            if (!result || controller.signal.aborted || !result.road && (!result.origin || !result.destination)) return;
+            if (!result || controller.signal.aborted || !result.road && !result.transfers?.length && (!result.origin || !result.destination)) return;
             setTrip(previous => {
               if (previous !== next) return previous;
               const mapped = {

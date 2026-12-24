@@ -84,7 +84,8 @@ test('all mode results include estimates and optional mapped road overrides only
     road:{km:401.8,minutes:385}
   });
   assert.deepEqual(result.options.find(x=>x.id==='road').estimate.time,[385,385]);
-  assert.equal(result.options.find(x=>x.id==='road').estimate.cost,null);
+  assert.deepEqual(result.options.find(x=>x.id==='road').estimate.cost,[6200,7600]);
+  assert.deepEqual(result.options.find(x=>x.id==='road').estimate.costAlternative.range,[2200,3700]);
   assert.equal(result.roadProvider,true);
   assert.deepEqual(result.options.find(x=>x.id==='bus').estimate,original.options.find(x=>x.id==='bus').estimate);
 });
@@ -100,4 +101,12 @@ test('Mahadevapura activates Bengaluru–Manipal comparisons without losing the 
   assert.notEqual(planTrip('Mahadevapura, Mysuru','Manipal').verifiedGuide,true);
   assert.equal(suggestPlaces('mahadeva')[0].label,'Mahadevapura');
   assert.equal(suggestPlaces('mahadeva')[0].detail,'Bengaluru, Karnataka, India');
+});
+
+test('sends named first and last mile hubs for each mode to the routing provider',()=>{
+  const result=planTrip('mahadevapura','Manipal Institute of Technology');
+  assert.equal(result.transferRequests.length,6);
+  assert.ok(result.transferRequests.some(v=>v.side==='start'&&/BLR/.test(v.hub)&&/Mahadevapura/.test(v.from)));
+  assert.ok(result.transferRequests.some(v=>v.side==='end'&&/IXE/.test(v.hub)&&/Manipal/.test(v.to)));
+  assert.deepEqual(planTrip('Unknown House','Unknown Building').transferRequests,[]);
 });

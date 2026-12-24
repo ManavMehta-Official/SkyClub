@@ -64,3 +64,23 @@ test('qualified city queries resolve without taking an unrecognized building as 
   const building=mockedRes();await h({method:'POST',body:{origin:'An unknown house, Bengaluru',destination:'13.2,77.7'}},building);
   assert.equal(building.body.origin,null);
 });
+
+test('returns capped, deduplicated transfer distances alongside the main road option',async()=>{
+  const calls=[];
+  const h=makeRouteDetailsHandler({env,fetcher:async(url)=>{
+    calls.push(url);
+    if(url.pathname.endsWith('search')){
+      const text=url.searchParams.get('text');
+      if(text==='Station A')return response({results:[{result_type:'amenity',lat:12.94,lon:77.61,formatted:'Station A',rank:{confidence:.99}}]});
+      return {ok:false};
+    }
+    return response({features:[{properties:{distance:10000,time:1200}}]});
+  }});
+  const start={side:'start',hub:'Station A',from:'My home',to:'Station A'};
+  const r=mockedRes();await h({method:'POST',body:{origin:'12.9,77.6',destination:'13.2,77.7',transfers:[
+    start,start,{side:'end',hub:'Unknown terminal',from:'Unknown terminal',to:'Final place'}
+  ]}},r);
+  assert.deepEqual(r.body.road,{km:10,minutes:20});
+  assert.deepEqual(r.body.transfers,[{from:'My home',to:'Station A',km:10,minutes:20}]);
+  assert.equal(calls.filter(url=>url.searchParams.get('text')==='Station A').length,1);
+});

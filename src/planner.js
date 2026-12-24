@@ -1,3 +1,4 @@
+import { composeTripCosts, tripCostSources } from './door-cost.js';
 import { estimateTrip } from './estimates.js';
 // SkyClub plans paths to check. It never treats static reference data as inventory.
 const date = '2026-12-24';
@@ -123,11 +124,15 @@ function endpoint(place, hub, kind, starting) {
   const href = known
     ? (starting ? mapsDir(place.query, known) : mapsDir(known, place.query))
     : mapsSearch(kind + ' near ' + place.query);
+  const transfer = !known ? null : {
+    side:starting ? 'start' : 'end', hub:known,
+    from:starting ? place.label : known, to:starting ? known : place.label,
+  };
   return {
     known, location,
-    leg:starting
+    leg:{...(starting
       ? leg(known ? 'Get to your departure point' : 'Find a departure ' + kind, place.label, location, href, known ? 'View directions' : 'Find on map')
-      : leg(known ? 'Reach your final address' : 'Find an arrival ' + kind, location, place.label, href, known ? 'View directions' : 'Find on map'),
+      : leg(known ? 'Reach your final address' : 'Find an arrival ' + kind, location, place.label, href, known ? 'View directions' : 'Find on map')), ...(transfer ? {transfer} : {})},
   };
 }
 
@@ -183,6 +188,10 @@ export function planTrip(origin, destination, provider = null) {
     if (!coords) return;
     place.coords = coords;
     place.query = coords;
+    const qualified = point.label || place.label;
+    const countryCode = point.countryCode || (/\bIndia\s*$/i.test(qualified) ? 'in' : null);
+    if (/^[a-z]{2}$/i.test(countryCode ?? '')) place.countryCode = countryCode.toLowerCase();
+    place.region = clean(point.region) || (/\bkarnataka\b/i.test(qualified) ? 'Karnataka' : '');
   }
   if (provider) {
     useProviderPoint(a, provider.origin);
@@ -213,10 +222,20 @@ export function planTrip(origin, destination, provider = null) {
           endpoint(a,'rail','railway station',true).leg,
           leg('Rail to Khurda Road',a.city.rail,via,web('Dharwad to Khurda Road train IRCTC'),'Check trains'),
           leg('Change trains to New Mal',via,rail,web('Khurda Road to New Mal Junction train IRCTC'),'Check trains'),
-          leg('Road transfer to campus',rail,b.label,mapsDir(rail,b.query),'View directions'),
+          {...leg('Road transfer to campus',rail,b.label,mapsDir(rail,b.query),'View directions'),
+            transfer:{side:'end',hub:rail,from:rail,to:b.label}},
         ]};
       })(),
       byMode('bus',a,b,'Bus-based journey with multiple changes; there is no verified through bus to campus.'),
+      byRoad(a,b),
+    ];
+  } else if (pair === 'mumbai:manipal') {
+    const fromLtt = {...a,city:{...a.city,rail:'Lokmanya Tilak Terminus, Mumbai'}};
+    title = 'Getting from Mumbai to Manipal';
+    options = [
+      byMode('flight',a,b,'Fly into Mangaluru if available, with a road ride on either end.'),
+      byMode('train',fromLtt,b,'Selected train examples depart from Lokmanya Tilak Terminus and arrive in Udupi.'),
+      byMode('bus',a,b,'Check coach routes and their actual boarding and drop-off points.'),
       byRoad(a,b),
     ];
   } else if ((a.city?.id === b.city?.id && a.city) || (a.city?.air && a.city.air === b.city?.air)) {
@@ -248,11 +267,15 @@ export function planTrip(origin, destination, provider = null) {
     comparison.metrics.road = {status:'partial',time:[time,time],timeScope:'door-to-door',cost:null,distance:mappedRoad.km,distanceScope:'mapped-road',
       note:'Mapped driving time, excluding stops and traffic delays. Fuel, tolls and parking aren’t priced.'};
   }
-  const sources = [...new Map([...(a.city?.sources || []),...(b.city?.sources || []), ...comparison.sources,
+  const pricedOptions = composeTripCosts(options.filter(Boolean).map(option => ({...option,estimate:comparison.metrics[option.id]})), a,b,provider);
+  const sources = [...new Map([...(a.city?.sources || []),...(b.city?.sources || []), ...comparison.sources, ...tripCostSources(pricedOptions),
     ...[a.locality?.source,b.locality?.source].filter(Boolean)].map(s=>[s.href,s])).values()];
+  const transferRequests = [...new Map(options.filter(Boolean).flatMap(option=>option.legs)
+    .filter(leg=>leg.transfer).map(({transfer})=>[transfer.side+'|'+transfer.hub,transfer])).values()].slice(0,6);
   return {
-    origin:a.label, destination:b.label, title,note,options:options.filter(Boolean).map(option => ({...option,estimate:comparison.metrics[option.id]})),
+    origin:a.label, destination:b.label, title,note,transferRequests,options:pricedOptions,
     straightLineKm:comparison.straightLineKm, roadProvider,
+    transferProvider: Boolean(provider?.transfers?.length),
     matchedPlaces: provider?.origin && provider?.destination && a.coords && b.coords ? [provider.origin.label,provider.destination.label] : null,
     sources, verifiedGuide:['bengaluru:manipal','dharwad:smit'].includes(pair),
     directions:mapsDir(a.query,b.query), locations:{origin:a.query,destination:b.query},

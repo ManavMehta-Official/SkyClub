@@ -31,3 +31,11 @@ Optional deployment setup for precise-address geocoding and road directions: set
 ## Place search
 
 When the optional Geoapify provider is enabled, city, address and landmark searches use live suggestions, including outside the bundled list. A selected match keeps its full label and sends its map coordinates for road routing. Search terms are disclosed, not saved in the browser URL, and the endpoint does not log request bodies. Search is debounced and bounded. Geoapify Free credits are shared between suggestions and routing; if the service is unavailable or a place is not covered, the planner still accepts manually typed addresses, bundled locations, or pasted coordinates.
+
+## Door-to-door budgets
+
+Flight, bus and train comparison cards separate the ride to the departure hub, the main fare and the ride to the destination. For one traveller, a cab’s per-vehicle fare is counted once. A known subtotal is not a full budget. Airport or station estimates are based on the displayed hub, which may differ from a ticket's actual boarding point. Extra baggage, surge, tolls and booking fees are not silently treated as free.
+
+With Preview Geoapify enabled, a request can check up to six deduplicated first/last-mile road transfers as well as the direct driving route. The resulting distance is used for a clearly labeled planning estimate, not a live cab quote; this can use multiple credits per trip. Partial or missing transfer data keeps other options usable. The app does not scrape flight, rail or bus listings and does not infer bookings or departures from the existence of a road transfer. Date-specific inventory needs approved providers by mode.
+
+Before enabling date-specific ticket pricing, confirm commercial display rights and test the Indian routes in the provider account. Candidates: [FlightAPI](https://www.flightapi.io/documentation/flight-price-api/) for prepaid flight data, [12Go](https://agent.12go.com/) or [Busbud Distribution](https://www.busbud.com/en/distribution) for approved bus inventory, and an [IRCTC-authorized rail provider](https://contents.irctc.co.in/en/TIES_Policy.pdf) for rail. Affiliate linking is separate from fare data access. A fare may omit bags, charges, or transfers, and a clickout is not automatically attributed.
