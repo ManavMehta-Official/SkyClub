@@ -1,0 +1,20 @@
+@layer skyclub {
+  .sc-door-cost-grid { margin-top: 12px; }
+  .sc-cost-breakdown { margin-top: 14px; }
+  .sc-cost-breakdown-title { margin: 0 0 5px; color: var(--sc-ink); font-size: 13px; font-weight: 730; }
+  .sc-cost-parts { margin: 0; }
+  .sc-cost-part { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; padding: 8px 0; gap: 10px; border-bottom: 1px solid var(--sc-line); }
+  .sc-cost-part:last-child { border-bottom: 0; }
+  .sc-cost-part dt, .sc-cost-part dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .sc-cost-part-label { display: block; font-size: 13px; font-weight: 630; }
+  .sc-cost-basis, .sc-cost-unit { display: block; margin-top: 2px; color: var(--sc-muted); font-size: 11px; line-height: 1.35; }
+  .sc-cost-part dd { max-width: 156px; text-align: right; font-variant-numeric: tabular-nums; }
+  .sc-cost-value, .sc-cost-missing { display: block; font-size: 13px; line-height: 1.35; font-weight: 700; }
+  .sc-cost-missing { color: var(--sc-muted); font-size: 12px; font-weight: 560; }
+  .sc-known-cost { display: flex; align-items: baseline; justify-content: space-between; color: #584322; background: #f6efde; border-radius: 9px; margin: 6px 0 0; padding: 8px 10px; gap: 10px; font-size: 12px; }
+  .sc-known-cost strong { font-size: 14px; text-align: right; font-variant-numeric: tabular-nums; }
+  .sc-incomplete-cost { margin: 5px 0 0; color: var(--sc-muted); font-size: 11px; line-height: 1.45; }
+  @media (max-width: 380px) {
+    .sc-cost-part dd { max-width: 117px; }
+  }
+}
