@@ -3,6 +3,7 @@ import { examples, planTrip, suggestPlaces } from './planner.js';
 import './App.css';
 import './places.css';
 import './door-cost.css';
+import './live-quotes.css';
 
 const icons = {
   arrow: <path d="M4 12h15m-6-6 6 6-6 6" />,
@@ -386,7 +387,100 @@ function ComparisonCard({ option }) {
   </article>;
 }
 
-function TripResults({ trip, headingRef, onEdit, refining }) {
+
+const liveModes = [['flight','Flight','plane'],['train','Train','train'],['bus','Bus','bus'],['road','Cab / road','road']];
+const liveTimeFormat = new Intl.DateTimeFormat('en-IN', {timeZone:'Asia/Kolkata',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});
+const departureFormat = new Intl.DateTimeFormat('en-IN', {timeZone:'UTC',weekday:'short',day:'numeric',month:'short',year:'numeric'});
+
+function localDateInput(now = new Date()) {
+  const pad = value => String(value).padStart(2, '0');
+  return now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate());
+}
+function validDeparture(value, earliest) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value < earliest) return false;
+  const time = new Date(value + 'T00:00:00Z');
+  return Number.isFinite(time.valueOf()) && time.toISOString().slice(0,10) === value;
+}
+const isMoney = amount => Number.isSafeInteger(amount) && amount >= 0;
+
+function activeLiveQuote(quote, now) {
+  if (quote?.kind !== 'live' || quote.currency !== 'INR' || !isMoney(quote.amountMinor)) return null;
+  const expires = quote.expiresAt && Date.parse(quote.expiresAt);
+  return expires && expires <= now ? null : quote;
+}
+function safeBookingLink(link) {
+  if (typeof link !== 'string' || !link.startsWith('https://')) return null;
+  try {
+    const url = new URL(link);
+    return url.protocol === 'https:' && !url.username && !url.password ? url.href : null;
+  } catch { return null; }
+}
+function providerDisconnected(state) {
+  return typeof state === 'string' && /not[_ -]?(?:connected|configured)|disabled|unconfigured|missing|unconnected/i.test(state);
+}
+
+function LiveQuoteCard({ mode, result, state, now }) {
+  const [id,label,icon] = mode;
+  const segments = Array.isArray(result?.segments) ? result.segments : [];
+  const rows = segments.map(segment => ({...segment, live:activeLiveQuote(segment.quote, now)}));
+  const hasExpiredOrInvalid = rows.some(row => row.quote && !row.live);
+  const includesIncomplete = rows.some(row => row.live?.complete === false);
+  const hasQuote = rows.some(row => row.live);
+  const total = result?.kind === 'live' && isMoney(result.totalMinor) && hasQuote && !hasExpiredOrInvalid && !includesIncomplete ? result.totalMinor : null;
+  return <article className="sc-live-card">
+    <header><span className={'sc-mode-icon sc-transport-' + icon}><Icon name={icon} size={18}/></span><h4>{label}</h4></header>
+    {total !== null ? <p className="sc-live-total"><span>Live total</span><strong>{inrFormat.format(total / 100)}</strong></p>
+      : <p className="sc-live-incomplete">{providerDisconnected(state) && !hasQuote ? 'Live prices not connected' : hasQuote ? 'Partial quote · no live total' : hasExpiredOrInvalid ? 'Quote expired or unavailable' : 'No live price returned'}</p>}
+    {rows.length > 0 && <ul className="sc-live-rows">
+      {rows.map((row,index) => {
+        const bookingLink = safeBookingLink(row.live?.bookingUrl);
+        return <li key={row.key || index}>
+          <div><strong>{row.label || (id === 'road' ? 'Cab ride' : 'Journey')}</strong>
+            {row.live?.provider && <small>{row.live.provider}{Number.isFinite(row.live.durationMinutes) && row.live.durationMinutes > 0 ? ' · ' + formatMinutes(row.live.durationMinutes) : ''}</small>}{row.live?.complete === false && <small>{row.live.note || 'Provider price only. Other charges may apply.'}</small>}
+          </div>
+          <div className="sc-live-price">{row.live ? <strong>{inrFormat.format(row.live.amountMinor / 100)}</strong> : <span>No quote</span>}
+            {bookingLink && <a href={bookingLink} target="_blank" rel="noopener noreferrer">Open offer <Icon name="external" size={12}/></a>}
+          </div>
+        </li>;
+      })}
+    </ul>}
+  </article>;
+}
+
+function LiveQuoteSection({ live, onAddDate }) {
+  const [now, setNow] = useState(Date.now);
+  const modeData = live?.data?.modes;
+  useEffect(() => {
+    if (!modeData) return;
+    setNow(Date.now());
+    const refresh = setInterval(() => setNow(Date.now()), 15000);
+    return () => clearInterval(refresh);
+  }, [modeData]);
+  if (!live?.date) return <div className="sc-live-empty">
+    <div><strong>Planning estimates only</strong><p>Add a departure date to check for live prices.</p></div>
+    <button type="button" className="sc-quiet-button" onClick={onAddDate}>Add date</button>
+  </div>;
+  const latestPriceAt = Math.max(0, ...liveModes.flatMap(([key]) =>
+    (Array.isArray(modeData?.[key]?.segments) ? modeData[key].segments : [])
+      .map(segment => Date.parse(activeLiveQuote(segment.quote, now)?.fetchedAt) || 0)));
+  const disconnected = liveModes.every(([key]) => providerDisconnected(live?.data?.providerStates?.[key === 'road' ? 'cab' : key]));
+  return <section className="sc-live-section" aria-labelledby="sc-live-title" aria-busy={live.phase === 'loading'}>
+    <div className="sc-live-heading">
+      <div><h3 id="sc-live-title">Live prices <span>· {departureFormat.format(new Date(live.date + 'T00:00:00Z'))}</span></h3>
+      <p>{latestPriceAt ? 'Latest quote: ' + liveTimeFormat.format(latestPriceAt) + ' IST. Prices may change before checkout.' : 'One-way departure. Prices are for the selected date.'}</p></div>
+    </div>
+    {live.phase === 'loading' && <p className="sc-live-message" role="status">Checking available live fares…</p>}
+    {live.phase === 'error' && <p className="sc-live-message" role="status">Live prices couldn’t be checked right now. Planning estimates are below.</p>}
+    {live.phase === 'ready' && <>
+      {disconnected && <p className="sc-live-message">Live prices not connected. Planning estimates below aren’t real-time prices.</p>}
+      {!disconnected && <div className="sc-live-grid">
+        {liveModes.map(mode => <LiveQuoteCard key={mode[0]} mode={mode} result={modeData?.[mode[0]]} state={live.data?.providerStates?.[mode[0] === 'road' ? 'cab' : mode[0]]} now={now}/>)}
+      </div>}
+    </>}
+  </section>;
+}
+
+function TripResults({ trip, headingRef, onEdit, refining, live, onAddDate }) {
   const hasFigures = trip.options.some(option => {
     const costs = costParts(option.estimate);
     return option.estimate?.time || costs.total || costs.subtotal || costs.breakdown.some(leg => leg.formatted);
@@ -403,6 +497,8 @@ function TripResults({ trip, headingRef, onEdit, refining }) {
       </div>
       <button type="button" className="sc-quiet-button" onClick={onEdit}>Edit trip</button>
     </div>
+    <LiveQuoteSection live={live} onAddDate={onAddDate}/>
+    <h3 className="sc-estimates-title">Planning estimates</h3>
     <div className="sc-comparison-intro"><Icon name="info" size={18}/><span>See the first ride, main journey and last ride where priced. Totals are for one traveller and aren’t live quotes. Some times cover only one leg.</span></div>
     {refining && <p className="sc-trip-context" role="status">Checking road and transfer distances for your exact locations…</p>}
     {trip.straightLineKm !== null && trip.straightLineKm !== undefined && <p className="sc-trip-context">About {trip.straightLineKm.toLocaleString('en-IN')} km in a straight line. The actual route can be longer.</p>}
@@ -436,15 +532,20 @@ export default function App() {
   const uid = useId().replace(/:/g, '');
   const originId = 'sc-origin-' + uid;
   const destinationId = 'sc-destination-' + uid;
+  const dateId = 'sc-departure-' + uid;
+  const earliest = localDateInput();
   const [origin, setOrigin] = useState('');
   const [destination, setDestination] = useState('');
+  const [departureDate, setDepartureDate] = useState('');
+  const [live, setLive] = useState(null);
+  const liveRequestRef = useRef(null);
   const [pins, setPins] = useState({ origin:null, destination:null });
   const [error, setError] = useState(null);
   const [trip, setTrip] = useState(null);
   const headingRef = useRef(null);
   const requestRef = useRef(null);
   const [refining, setRefining] = useState(false);
-  useEffect(() => () => requestRef.current?.abort(), []);
+  useEffect(() => () => { requestRef.current?.abort(); liveRequestRef.current?.abort(); }, []);
   useEffect(() => {
     if (trip) headingRef.current?.focus();
   }, [trip?.origin, trip?.destination]);
@@ -453,7 +554,43 @@ export default function App() {
     document.getElementById(id)?.focus();
   }
 
-  function buildTrip(from, to, selected = pins) {
+  function clearLiveRequest() {
+    const current = liveRequestRef.current;
+    liveRequestRef.current = null;
+    current?.abort();
+    setLive(null);
+  }
+
+  function fetchLive(next, a, b, date, originPin, destinationPin) {
+    const controller = new AbortController();
+    liveRequestRef.current = controller;
+    setLive({phase:'loading', date});
+    const timer = setTimeout(() => controller.abort(), 11000);
+    fetch('/api/live-quotes', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({
+        origin:originPin ? a : next.locations.origin,
+        destination:destinationPin ? b : next.locations.destination,
+        date,
+        ...(originPin ? {originPoint:{lat:originPin.lat, lon:originPin.lon}} : {}),
+        ...(destinationPin ? {destinationPoint:{lat:destinationPin.lat, lon:destinationPin.lon}} : {}),
+      }),
+      signal:controller.signal,
+    }).then(async response => {
+      if (!response.ok) throw new Error('Live prices unavailable');
+      const data = await response.json();
+      if (!data || typeof data !== 'object' || !data.modes || typeof data.modes !== 'object') throw new Error('Quote unavailable');
+      if (liveRequestRef.current === controller && !controller.signal.aborted) setLive({phase:'ready',date,data});
+    }).catch(() => {
+      if (liveRequestRef.current === controller) setLive({phase:'error',date});
+    }).finally(() => {
+      clearTimeout(timer);
+      if (liveRequestRef.current === controller) liveRequestRef.current = null;
+    });
+  }
+
+  function buildTrip(from, to, selected = pins, date = departureDate) {
     const a = from.trim();
     const b = to.trim();
     if (!a || !b) {
@@ -466,15 +603,22 @@ export default function App() {
       focusPlace(destinationId);
       return;
     }
+    if (date && !validDeparture(date, localDateInput())) {
+      setError({ field:'date', text:'Choose a departure date that is today or later.' });
+      focusPlace(dateId);
+      return;
+    }
     const originPin = selectedPoint(selected.origin, a);
     const destinationPin = selectedPoint(selected.destination, b);
     requestRef.current?.abort();
+    clearLiveRequest();
     setRefining(false);
     try {
       const next = planTrip(a, b);
       if (!next?.options?.length) throw new Error('No plan');
       setTrip(next);
       setError(null);
+      if (date) fetchLive(next, a, b, date, originPin, destinationPin);
       if (providerEnabled) {
         const controller = new AbortController();
         requestRef.current = controller;
@@ -537,13 +681,20 @@ export default function App() {
           <form id="plan" className="sc-plan-form" onSubmit={event => { event.preventDefault(); buildTrip(origin, destination); }} noValidate>
             <div className="sc-fields">
               <PlaceField id={originId} label="Starting from" value={origin} placeholder="City, building or address" icon="dot"
-                invalid={error?.field === 'origin'} selected={pins.origin} onChange={value => { setOrigin(value); setPins(previous => ({...previous, origin:null})); setError(null); }}
-                onSelect={place => { setOrigin(place.label); setPins(previous => ({...previous, origin:place})); setError(null); }}/>
+                invalid={error?.field === 'origin'} selected={pins.origin} onChange={value => { setOrigin(value); setPins(previous => ({...previous, origin:null})); setError(null); clearLiveRequest(); }}
+                onSelect={place => { setOrigin(place.label); setPins(previous => ({...previous, origin:place})); setError(null); clearLiveRequest(); }}/>
               <PlaceField id={destinationId} label="Going to" value={destination} placeholder="City, building or address" icon="pin"
-                invalid={error?.field === 'destination'} selected={pins.destination} onChange={value => { setDestination(value); setPins(previous => ({...previous, destination:null})); setError(null); }}
-                onSelect={place => { setDestination(place.label); setPins(previous => ({...previous, destination:place})); setError(null); }}/>
+                invalid={error?.field === 'destination'} selected={pins.destination} onChange={value => { setDestination(value); setPins(previous => ({...previous, destination:null})); setError(null); clearLiveRequest(); }}
+                onSelect={place => { setDestination(place.label); setPins(previous => ({...previous, destination:place})); setError(null); clearLiveRequest(); }}/>
               <button type="button" className="sc-swap" aria-label="Swap starting point and destination" title="Swap places"
-                onClick={() => { setOrigin(destination); setDestination(origin); setPins(previous => ({origin:previous.destination, destination:previous.origin})); setError(null); }}><Icon name="swap" size={18}/></button>
+                onClick={() => { setOrigin(destination); setDestination(origin); setPins(previous => ({origin:previous.destination, destination:previous.origin})); setError(null); clearLiveRequest(); }}><Icon name="swap" size={18}/></button>
+            </div>
+            <div className="sc-departure">
+              <label htmlFor={dateId}>Departure date <span>(optional)</span></label>
+              <input id={dateId} name="departureDate" type="date" min={earliest} value={departureDate}
+                aria-invalid={error?.field === 'date' || undefined} aria-describedby={dateId + '-help'}
+                onChange={event => { setDepartureDate(event.target.value); setError(null); clearLiveRequest(); }}/>
+              <small id={dateId + '-help'}>Add a date to check live prices, or leave it blank for estimates. Checking live prices sends trip details to connected providers; the bus provider may also receive your IP address.</small>
             </div>
             {error && <p className="sc-error" role="alert">{error.text}</p>}
             <button className="sc-submit" type="submit">Plan my trip <Icon name="arrow" size={21}/></button>
@@ -559,7 +710,7 @@ export default function App() {
         </div>
         <JourneyArt/>
       </section>
-      {trip && <TripResults key={trip.origin + '|' + trip.destination} trip={trip} headingRef={headingRef} refining={refining} onEdit={() => focusPlace(originId)}/>}
+      {trip && <TripResults key={trip.origin + '|' + trip.destination} trip={trip} headingRef={headingRef} refining={refining} live={live} onAddDate={() => focusPlace(dateId)} onEdit={() => focusPlace(originId)}/>}
       <section className="sc-how" id="how-it-works" aria-labelledby="sc-how-title">
         <div className="sc-shell">
           <p className="sc-kicker">HOW SKYCLUB WORKS</p>

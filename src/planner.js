@@ -275,6 +275,7 @@ export function planTrip(origin, destination, provider = null) {
   return {
     origin:a.label, destination:b.label, title,note,transferRequests,options:pricedOptions,
     straightLineKm:comparison.straightLineKm, roadProvider,
+    quoteContext:{originCity:a.city?.market || null,destinationCity:b.city?.market || null},
     transferProvider: Boolean(provider?.transfers?.length),
     matchedPlaces: provider?.origin && provider?.destination && a.coords && b.coords ? [provider.origin.label,provider.destination.label] : null,
     sources, verifiedGuide:['bengaluru:manipal','dharwad:smit'].includes(pair),

@@ -1,0 +1,34 @@
+@layer skyclub {
+  .sc-departure { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:4px 10px; padding:12px 7px 4px; border-top:1px solid var(--sc-line); }
+  .sc-departure label { font-size:13px; font-weight:720; }
+  .sc-departure label span { font-size:11px; font-weight:500; color:var(--sc-muted); }
+  .sc-departure input { min-width:0; max-width:100%; width:149px; padding:6px; border:1px solid var(--sc-line); border-radius:9px; background:var(--sc-paper); font-size:16px; }
+  .sc-departure small { grid-column:1/-1; color:var(--sc-muted); font-size:11px; line-height:1.35; }
+  .sc-live-empty { display:flex; justify-content:space-between; align-items:center; gap:12px; margin:20px 0 25px; padding:13px 15px; background:var(--sc-sage); border-radius:13px; }
+  .sc-live-empty strong { font-size:14px; }
+  .sc-live-empty p, .sc-live-heading p { margin:3px 0 0; color:var(--sc-muted); font-size:12px; line-height:1.45; }
+  .sc-live-section { margin:22px 0 26px; }
+  .sc-live-heading h3, .sc-estimates-title { font-size:clamp(20px,3vw,26px); letter-spacing:-.035em; line-height:1.15; margin:0; }
+  .sc-live-heading h3 span { color:var(--sc-muted); font-size:.69em; font-weight:560; letter-spacing:0; }
+  .sc-live-message { margin:12px 0 0; padding:12px 14px; background:var(--sc-sage); border-radius:12px; font-size:13px; color:var(--sc-muted); }
+  .sc-live-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:13px; }
+  .sc-live-card { min-width:0; padding:13px; background:var(--sc-white); border:1px solid var(--sc-line); border-radius:15px; }
+  .sc-live-card header { display:flex; align-items:center; gap:8px; }
+  .sc-live-card header .sc-mode-icon { width:32px; height:32px; border-radius:9px; }
+  .sc-live-card h4 { margin:0; font-size:16px; letter-spacing:-.025em; }
+  .sc-live-total { background:var(--sc-sage); border-radius:9px; margin:9px 0 0; padding:8px; display:flex; gap:8px; flex-wrap:wrap; justify-content:space-between; align-items:center; font-size:13px; }
+  .sc-live-total strong { font-size:16px; font-variant-numeric:tabular-nums; }
+  .sc-live-incomplete { margin:9px 0 0; color:var(--sc-muted); font-size:13px; }
+  .sc-live-rows { margin:8px 0 0; padding:0; list-style:none; }
+  .sc-live-rows li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; padding:8px 0 0; margin-top:7px; border-top:1px solid var(--sc-line); font-size:12px; overflow-wrap:anywhere; }
+  .sc-live-rows small { display:block; color:var(--sc-muted); margin-top:3px; }
+  .sc-live-price { text-align:right; font-variant-numeric:tabular-nums; }
+  .sc-live-price > span { color:var(--sc-muted); }
+  .sc-live-price a { display:flex; justify-content:flex-end; align-items:center; gap:3px; padding-block:6px 1px; text-decoration:underline; text-underline-offset:2px; font-size:11px; }
+  .sc-estimates-title + .sc-comparison-intro { margin-top:9px; }
+  @media (max-width:500px) { .sc-live-grid { grid-template-columns:minmax(0,1fr); } }
+  @media (max-width:330px) {
+    .sc-departure { grid-template-columns:minmax(0,1fr); }
+    .sc-departure input { width:100%; }
+  }
+}
